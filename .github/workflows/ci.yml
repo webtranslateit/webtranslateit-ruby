@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Ruby ${{ matrix.ruby }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.3', '3.4', '4.0']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Lint (handwritten layer and tests)
+        run: bundle exec rubocop
+      - name: Load check (every file, generated included, with ruby -w)
+        run: bundle exec rake load_check
+      - name: Tests
+        run: bundle exec rake test
+
+  generated-in-sync:
+    name: Generated code matches openapi.yaml
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate with the pinned generator image
+        run: scripts/generate
+      - name: Fail on any difference
+        run: |
+          git status --porcelain -- lib
+          test -z "$(git status --porcelain -- lib)" || { git diff --stat; echo "Run scripts/generate and commit the result."; exit 1; }

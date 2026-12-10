@@ -1,0 +1,41 @@
+AllCops:
+  NewCops: enable
+  TargetRubyVersion: 3.3
+  SuggestExtensions: false
+  Exclude:
+    - 'lib/webtranslateit/sdk/generated.rb'
+    - 'lib/webtranslateit/sdk/generated/**/*'
+    - 'vendor/**/*'
+
+Style/Documentation:
+  Enabled: false
+Metrics/MethodLength:
+  Max: 20
+Metrics/AbcSize:
+  Max: 30
+  Exclude:
+    - 'test/**/*'
+Metrics/ClassLength:
+  Max: 150
+  Exclude:
+    - 'test/**/*'
+Metrics/ParameterLists:
+  Max: 12
+Metrics/CyclomaticComplexity:
+  Max: 12
+Metrics/PerceivedComplexity:
+  Max: 12
+Layout/LineLength:
+  Max: 125
+Metrics/BlockLength:
+  Exclude:
+    - 'test/**/*'
+    - '*.gemspec'
+Style/OneClassPerFile:
+  Enabled: false
+Style/GlobalVars:
+  Exclude:
+    - 'scripts/*.rb'
+Lint/UnusedMethodArgument:
+  Exclude:
+    - 'scripts/*.rb'

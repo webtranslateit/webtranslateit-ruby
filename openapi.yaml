@@ -1,0 +1,4904 @@
+openapi: 3.1.0
+info:
+  title: WebTranslateIt API
+  version: 2.0.0-beta.1
+  summary: Translation files, segments and translations for WebTranslateIt projects.
+  description: |
+    API v2 is in development: it can change without notice until the beta. Use
+    [API v1](https://webtranslateit.com/docs/api) in production.
+
+    Rules that hold for every operation:
+
+    - Authenticate with an API token: `Authorization: Bearer wti_...`. Legacy API keys and keys
+      in URLs are never accepted.
+    - `GET` and `HEAD` need a `read` token. Every other method needs a `write` token.
+    - Ids are 64-bit integers. Timestamps are RFC 3339 in UTC.
+    - Scalar fields are always present and may be `null`. An optional nested object is left
+      out instead of being `null`.
+    - Clients must ignore fields and enum values they do not know: both may be added without
+      a new version.
+    - Lists are cursor-paged: pass `next_cursor` back as `cursor` until `has_more` is false.
+    - Send an `Idempotency-Key` header on `POST` requests to make a retry safe.
+    - Errors always have the same shape, see the `ErrorBody` schema.
+  contact:
+    name: WebTranslateIt support
+    url: https://webtranslateit.com/support
+    email: support@webtranslateit.com
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: https://webtranslateit.com/api/v2
+    description: Production
+security:
+  - bearerAuth: []
+tags:
+  - name: Tokens
+    description: What the current API token is and what it can reach.
+  - name: Projects
+    description: Projects.
+  - name: Locales
+    description: The languages of a project.
+  - name: Members
+    description: The people of a project and of an organization, and what each may do.
+  - name: Invitations
+    description: People who were invited to a project, or asked to join it, and have not accepted yet.
+  - name: Teams
+    description: Groups of people of an organization that work on several projects.
+  - name: Files
+    description: Translation files, their per-language versions, and the sync manifest.
+  - name: Imports
+    description: The asynchronous processing of an uploaded file.
+  - name: Segments
+    description: Translatable units (called "strings" in API v1).
+  - name: Translations
+    description: The text of one segment in one language.
+  - name: Attachments
+    description: Screenshots and other files attached to a segment, to show translators where it appears.
+  - name: Glossary
+    description: The terms of a project's glossary (called "term base" in API v1) and their translations.
+  - name: Discussions
+    description: What people say about a project, a segment or one of its translations, and their comments.
+  - name: Webhooks
+    description: Signed HTTP callbacks sent to your own URLs when something changes in a project, and the log of what was sent.
+  - name: Meta
+    description: The API description itself.
+
+paths:
+  /openapi.json:
+    get:
+      operationId: getOpenApiDocument
+      tags: [Meta]
+      summary: Get this OpenAPI description
+      description: Public. Returns the bundled OpenAPI 3.1 document as JSON.
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json:
+              schema:
+                type: object
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /token:
+    get:
+      operationId: getToken
+      tags: [Tokens]
+      summary: Describe the current token
+      description: |
+        The first call a client makes. Says what kind of token this is, its scope, when it
+        expires and which project or organization it belongs to. A project token has
+        `owner_type: project` and `owner_id` is the project id to use in every other path.
+        Works even when the organization is frozen.
+      responses:
+        "200":
+          description: The token.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Token"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects:
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List the projects this token can reach
+      description: |
+        One project for a project token; every live project of the organization for an
+        organization token. Projects that have not enabled API tokens are listed with
+        `api_tokens_enabled: false` and answer 403 `api_tokens_not_enabled` elsewhere.
+        Works even when the organization is frozen.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of projects, ordered by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProject
+      tags: [Projects]
+      summary: Get a project
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/locales:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listLocales
+      tags: [Locales]
+      summary: List a project's languages
+      description: The source language first, then the target languages by code. Not paged beyond one request in practice, but uses the common list shape.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of languages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocaleList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/members:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listProjectMembers
+      tags: [Members]
+      summary: List the people of a project
+      description: |
+        One entry per person who can open the project, with every role they hold in it: the
+        roles given in the project itself and the ones that come from a team working on it
+        (`team_id` says which). Ordered by `user_id`. People who were invited and have not
+        accepted are not members: see `listInvitations`.
+
+        Administrators of the organization can open every project without a role in it. They
+        are listed here only when they also hold one; `listOrganizationMembers` names them.
+
+        `email` is null with a `read` token.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: role
+          in: query
+          description: Only people who hold this role.
+          schema:
+            $ref: "#/components/schemas/MemberRole"
+        - name: locale
+          in: query
+          description: A locale code of the project. Only people who hold a role in this language.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of people. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMemberList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/members/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getProjectMember
+      tags: [Members]
+      summary: Get one person of a project
+      description: A person who holds no role in the project answers 404, whether or not they exist elsewhere.
+      responses:
+        "200":
+          description: The person and their roles in the project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      operationId: setProjectMember
+      tags: [Members]
+      summary: Set the roles of a person in a project
+      description: |
+        Replaces the roles the person holds in the project itself with the ones sent. Roles
+        that come from a team are not touched: they change with the team. Sending the same
+        request twice changes nothing the second time. No email is sent.
+
+        The person must already be within reach of the token: a member of this project for a
+        project token, a member of the organization for an organization token. Anyone else
+        answers 404; invite them with `createInvitation`.
+
+        The `manager` role cannot be given through the API: a `manager` role the person does
+        not already hold answers 403 `role_not_grantable`. One they hold is kept when it is
+        sent and removed when it is left out.
+
+        `translator` and `language_coordinator` need a `locale_code`; `manager` and `observer`
+        must not have one. The same role and language may appear only once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectMemberWrite"
+      responses:
+        "200":
+          description: The person and their roles in the project, as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: removeProjectMember
+      tags: [Members]
+      summary: Remove a person from a project
+      description: |
+        Removes every role the person holds in the project itself. Roles that come from a team
+        stay: a person who holds only those answers 409 `conflict`, because nothing here can
+        remove them. Their work and its history are kept.
+
+        To take every access away from someone who leaves, use `removeOrganizationMember`.
+      responses:
+        "204":
+          description: Removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listInvitations
+      tags: [Invitations]
+      summary: List the open invitations of a project
+      description: |
+        Invitations that wait for the person to accept (`pending`) and requests to join that
+        wait for a manager (`requested`), ordered by id. Accepted, declined and cancelled
+        invitations are not listed.
+
+        A personal token needs its user to be a manager of the project, as the web does;
+        otherwise 403 `insufficient_role`. `email` is null with a `read` token. The link that
+        accepts an invitation is never returned.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: status
+          in: query
+          description: Only invitations in this state. Default is both.
+          schema:
+            $ref: "#/components/schemas/InvitationStatus"
+      responses:
+        "200":
+          description: A page of invitations. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createInvitation
+      tags: [Invitations]
+      summary: Invite a person to a project
+      description: |
+        Sends an invitation email to the address. The person becomes a member when they accept
+        it, with the role sent here. The email carries the project's own welcome message; the
+        API takes no free text for it. With a personal token the email names the token's user
+        as the inviter; with an integration token it names the project only.
+
+        `translator` and `language_coordinator` need a `locale_code`; `manager` and `observer`
+        must not have one. Inviting a `manager` answers 403 `role_not_grantable`: managers are
+        invited on the web.
+
+        Someone who already holds this role answers 409 `already_member`, and an open
+        invitation for the same address and role answers 409 `duplicate_invitation`. An
+        organization that has no seat left in its plan answers 402 `user_limit_reached`. A
+        token may send 100 invitations a day; past that the answer is 429.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationCreate"
+      responses:
+        "201":
+          description: The invitation was created and its email is on its way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/invitations/{invitation_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/InvitationId"
+    delete:
+      operationId: cancelInvitation
+      tags: [Invitations]
+      summary: Cancel an invitation, or decline a request to join
+      description: The link in the email stops working. An invitation that is no longer open (accepted, declined or already cancelled) answers 404.
+      responses:
+        "204":
+          description: Cancelled.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/invitations/{invitation_id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/InvitationId"
+    post:
+      operationId: approveInvitation
+      tags: [Invitations]
+      summary: Approve a request to join
+      description: |
+        Turns a `requested` invitation into a `pending` one and sends the invitation email.
+        A request is always for the `translator` role. Approving an invitation that is already
+        `pending` changes nothing and sends no second email.
+
+        A request for a language the project does not have (`locale_code` is null and
+        `suggested_locale_code` is set) answers 422 `invalid_locale`: add the language to the
+        project first. An organization that has no seat left answers 402 `user_limit_reached`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The invitation, now pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /organizations/{organization_id}/members:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+    get:
+      operationId: listOrganizationMembers
+      tags: [Members]
+      summary: List the people of an organization
+      description: |
+        Everyone who belongs to the organization, whatever the projects and teams they work
+        on, ordered by `user_id`. Needs an organization token: a project token answers 404.
+
+        `email` and `two_factor_enabled` are null with a `read` token.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: admin
+          in: query
+          description: "`true` for the administrators only, `false` for everyone else."
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: A page of people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationMemberList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /organizations/{organization_id}/members/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getOrganizationMember
+      tags: [Members]
+      summary: Get one person of an organization
+      responses:
+        "200":
+          description: The person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: removeOrganizationMember
+      tags: [Members]
+      summary: Remove a person from an organization
+      description: |
+        For someone who leaves. Removes the person from every project and team of the
+        organization, cancels the invitations still open for their address, and disconnects
+        the AI assistants they connected to it. Their personal API tokens stop working at once.
+        Their work and its history are kept, and so is their WebTranslateIt account.
+
+        The owner and the administrators of the organization cannot be removed through the
+        API: the answer is 409 `conflict`. Change their role on the web first.
+      responses:
+        "204":
+          description: Removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /organizations/{organization_id}/teams:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+    get:
+      operationId: listTeams
+      tags: [Teams]
+      summary: List the teams of an organization
+      description: Ordered by id. Needs an organization token. A project token sees the teams that work on its project through `team_id` and `team_name` in `listProjectMembers`.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of teams. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /organizations/{organization_id}/teams/{team_id}:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      operationId: getTeam
+      tags: [Teams]
+      summary: Get a team
+      responses:
+        "200":
+          description: The team.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /organizations/{organization_id}/teams/{team_id}/members:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      operationId: listTeamMembers
+      tags: [Teams]
+      summary: List the people of a team
+      description: |
+        One entry per person, with every role they hold in the team, ordered by `user_id`.
+        These roles apply in each project the team works on. `email` is null with a `read`
+        token.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of people. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMemberList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /organizations/{organization_id}/teams/{team_id}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+      - $ref: "#/components/parameters/TeamId"
+    get:
+      operationId: listTeamInvitations
+      tags: [Teams]
+      summary: List the open invitations of a team
+      description: |
+        The same objects as `listInvitations`, for people invited to a team. Their ids are
+        unique within the team only, and `locale_code` is a language of the team. `email` is
+        null with a `read` token.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: status
+          in: query
+          description: Only invitations in this state. Default is both.
+          schema:
+            $ref: "#/components/schemas/InvitationStatus"
+      responses:
+        "200":
+          description: A page of invitations. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/files:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listFiles
+      tags: [Files]
+      summary: List a project's files
+      description: |
+        One entry per source ("master") file. The per-language versions of a file are under
+        `/files/{file_id}/locales`. To sync a whole project, use `listFileManifest` instead.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: path
+          in: query
+          description: Exact path of the file in the project, for example `config/locales/en.yml`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of files, ordered by id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createFile
+      tags: [Files]
+      summary: Add a source file
+      description: |
+        Creates a new source file from the request body (the raw bytes of the file, not
+        multipart) and starts importing it. The answer holds the file and its import; poll
+        `getImport` until the import is `succeeded` or `failed`. When the project already has
+        a file with this path, in any language, the answer is 409 `duplicate_file`.
+        After a 500 the file may exist without its content: if `listFiles` finds it, upload
+        the content with `uploadFileContent`.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: Path of the file in the project, for example `config/locales/en.yml`. Its extension selects the file format. At most 1024 bytes, without `.` or `..` in it as folders.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: The file was created and its import queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUploadResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/files/{file_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/FileId"
+    get:
+      operationId: getFile
+      tags: [Files]
+      summary: Get a file
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceFile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteFile
+      tags: [Files]
+      summary: Delete a file
+      description: |
+        Deletes the source file, its versions in every language and its segments. Deleting a
+        file that is already deleted answers 404. While one of its versions is being imported
+        the answer is 409 `import_in_progress`.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/files/{file_id}/locales:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/FileId"
+    get:
+      operationId: listFileLocales
+      tags: [Files]
+      summary: List the language versions of a file
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of language versions, the source language first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileLocaleList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/files/{file_id}/locales/{locale_code}/content:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/FileId"
+      - $ref: "#/components/parameters/LocaleCode"
+    get:
+      operationId: downloadFileContent
+      tags: [Files]
+      summary: Download a file in one language
+      description: |
+        The raw bytes of the file, regenerated first when it is not `up_to_date`. The `ETag`
+        is the checksum of those bytes: send it back as `If-None-Match` to get a 304 when nothing
+        changed. While the file is being imported the answer is 409 `file_not_ready` with a
+        `Retry-After` header.
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The file.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Content-Disposition:
+              description: Carries the file's base name.
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: Not modified. The copy matching `If-None-Match` is current.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      operationId: uploadFileContent
+      tags: [Files]
+      summary: Upload a file in one language
+      description: |
+        Replaces the file's content in one language with the request body (the raw bytes of
+        the file, not multipart) and starts importing it. With the source language this
+        updates the source file; with a target language it imports translations.
+
+        Answers 202 with the import to poll. When the bytes are identical to the current
+        content, the file is `up_to_date` and its last import did not fail,
+        nothing is imported and the answer is 200 with an import that is already `succeeded` and has `unchanged: true`.
+        When an import of this file (or of its source file) is still running, the answer is
+        409 `import_in_progress`; `error.details[0].import_id` names it.
+      parameters:
+        - name: merge
+          in: query
+          description: When true, keep existing translations and only add missing ones. Default false, existing text is overwritten.
+          schema:
+            type: boolean
+            default: false
+        - name: keep_missing
+          in: query
+          description: Source language only. When true, segments absent from the uploaded file are kept. Default false, they are marked obsolete.
+          schema:
+            type: boolean
+            default: false
+        - name: minor_changes
+          in: query
+          description: Source language only. When true, changed source text does not flag its translations for review.
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The content was identical, nothing was imported.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileImport"
+        "202":
+          description: The upload was accepted and its import queued.
+          headers:
+            Location:
+              description: URL of the import.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileImport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/file_manifest:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listFileManifest
+      tags: [Files]
+      summary: List every file version with its checksum
+      description: |
+        The cheap way to sync a large project: one compact entry per file and language, up to
+        1,000 per page. Download an entry when `up_to_date` is false, or when its `checksum`
+        differs from the MD5 of the local file. The checksum alone is not enough: it
+        describes the last generated file, so it does not move while newer translations wait
+        to be written out. `changed_since` returns only entries whose file or translations
+        changed at or after that time. It does not say which files were deleted: to remove those,
+        list the manifest without it now and then.
+      parameters:
+        - name: limit
+          in: query
+          description: Entries per page.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 1000
+            default: 500
+        - $ref: "#/components/parameters/Cursor"
+        - name: locale
+          in: query
+          description: Only entries in this language (a locale code of the project).
+          schema:
+            type: string
+        - name: changed_since
+          in: query
+          description: Only entries whose content changed at or after this time.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: A page of manifest entries, always in the same order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileManifest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/imports:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listImports
+      tags: [Imports]
+      summary: List imports
+      description: Newest first. Imports are kept for 30 days.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: status
+          in: query
+          description: Only imports in this state.
+          schema:
+            $ref: "#/components/schemas/ImportStatus"
+        - name: file_id
+          in: query
+          description: Only imports of this source file, in any language.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: A page of imports.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/imports/{import_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: import_id
+        in: path
+        required: true
+        description: Id of the import.
+        schema:
+          type: integer
+          format: int64
+    get:
+      operationId: getImport
+      tags: [Imports]
+      summary: Get an import
+      description: |
+        Poll this until `status` is `succeeded` or `failed`. Poll no faster than once a
+        second. An import that the server lost is marked `failed` with the error code
+        `timed_out` instead of staying `queued` for ever.
+      responses:
+        "200":
+          description: The import.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileImport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/segments:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listSegments
+      tags: [Segments]
+      summary: List segments
+      description: Ordered by id, or by last change when `order=updated_at` (use that with `updated_since` to sync incrementally).
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/UpdatedSince"
+        - name: file_id
+          in: query
+          description: Only segments of this source file.
+          schema:
+            type: integer
+            format: int64
+        - name: key
+          in: query
+          description: Only segments with exactly this key.
+          schema:
+            type: string
+        - name: status
+          in: query
+          description: Only segments in this state. Default is every state except deleted.
+          schema:
+            $ref: "#/components/schemas/SegmentStatus"
+      responses:
+        "200":
+          description: A page of segments. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SegmentList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createSegment
+      tags: [Segments]
+      summary: Create a segment
+      description: |
+        A segment is unique by file, key and context. Creating a duplicate answers 409
+        `duplicate_segment`. Send `source_text` for a segment that is not plural and
+        `source_plural_forms` for a plural one; sending the wrong one answers 422 `plural_mismatch`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SegmentCreate"
+      responses:
+        "201":
+          description: The segment was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Segment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/segments/batch:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: batchUpsertSegments
+      tags: [Segments]
+      summary: Create or update up to 500 segments
+      description: |
+        Each item is created, or updated when a segment with the same file, key and context
+        exists. Items are independent: one failing does not undo the others. The answer is 200
+        whenever the request itself was valid, and lists one result per item in the order
+        sent. Check `failed` before assuming everything was saved. A segment that exists is
+        `unchanged` when nothing it was sent differs, its source text included. The same file,
+        key and context may appear only once in a request.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SegmentBatchRequest"
+      responses:
+        "200":
+          description: One result per item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SegmentBatchResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/segments/{segment_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SegmentId"
+    get:
+      operationId: getSegment
+      tags: [Segments]
+      summary: Get a segment
+      responses:
+        "200":
+          description: The segment.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Segment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    patch:
+      operationId: updateSegment
+      tags: [Segments]
+      summary: Update a segment
+      description: Only the fields sent change. A field that is left out keeps its value; nothing is reset.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SegmentUpdate"
+      responses:
+        "200":
+          description: The updated segment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Segment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteSegment
+      tags: [Segments]
+      summary: Delete a segment
+      description: The segment can be recovered on the web.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/segments/{segment_id}/translations:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SegmentId"
+    get:
+      operationId: listSegmentTranslations
+      tags: [Translations]
+      summary: List a segment's translations in every language
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of translations, the source language first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranslationList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/segments/{segment_id}/translations/{locale_code}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SegmentId"
+      - $ref: "#/components/parameters/LocaleCode"
+    get:
+      operationId: getTranslation
+      tags: [Translations]
+      summary: Get a segment's translation in one language
+      description: A segment that has no translation in this language yet answers 200 with the status `untranslated` and a null `text`, not 404.
+      responses:
+        "200":
+          description: The translation.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Translation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      operationId: setTranslation
+      tags: [Translations]
+      summary: Set a segment's translation in one language
+      description: |
+        Sets the text. Send `text` for a normal segment and `plural_forms` for a plural one.
+
+        `status` is optional and safe to leave out: a new translation becomes `unproofread`;
+        an existing one keeps its status when the text is unchanged and becomes `unproofread`
+        when the text changes. Send `status` to decide yourself. Send `status` without a
+        text to change only the status, for example to mark a translation `proofread`: that
+        does not flag the other languages for review.
+
+        An empty text removes the translation: it becomes `untranslated`. The project's checks
+        run when the text changes, unless `run_checks` is false; a text that fails them answers
+        422 `validation_failed`, with what is wrong in `error.details`. Segments that have one
+        text per screen width cannot be written yet.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TranslationWrite"
+      responses:
+        "200":
+          description: The translation as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Translation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/segments/{segment_id}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SegmentId"
+    get:
+      operationId: listSegmentAttachments
+      tags: [Attachments]
+      summary: List a segment's attachments
+      description: Screenshots and other files that show translators where the segment appears, oldest first. `getSegment` shows the same objects in `attachments`.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of attachments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createSegmentAttachment
+      tags: [Attachments]
+      summary: Attach a file to a segment
+      description: |
+        Stores the request body (the raw bytes of the file, not multipart) as an attachment of
+        the segment. Any type of file is accepted, up to 12 MB. The type is detected from the
+        file; `Content-Type` is only a hint (`application/octet-stream` when unknown). A form
+        (`multipart/form-data` or `application/x-www-form-urlencoded`) is refused with 400
+        `unsupported_media_type`, as the bytes would be stored as they arrive: with curl, use
+        `--data-binary` and set `Content-Type`. The name is cleaned as the web app cleans
+        it: `/` and `:` are removed. An empty body, or a missing or blank `filename`, is 422.
+        A closed project is 409. An attachment made with an integration token belongs to the token.
+      parameters:
+        - name: filename
+          in: query
+          required: true
+          description: Name of the file, for example `sign-in-screen.png`. At most 255 characters.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+          examples:
+            screenshot:
+              value: sign-in-screen.png
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          "*/*":
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: The attachment was stored and linked to the segment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Attachment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/segments/{segment_id}/attachments/{attachment_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SegmentId"
+      - $ref: "#/components/parameters/AttachmentId"
+    delete:
+      operationId: deleteSegmentAttachment
+      tags: [Attachments]
+      summary: Remove an attachment from a segment
+      description: |
+        Unlinks the attachment from this segment. A screenshot can be shared by several
+        segments, so the file is destroyed only when no other segment links to it; the others
+        keep showing it. An attachment that is not linked to this segment answers 404, and a closed project 409.
+      responses:
+        "204":
+          description: Removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/translations:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listTranslations
+      tags: [Translations]
+      summary: List translations in one language
+      description: Every segment of the project in one language, including those with no translation yet. With `order=updated_at` or `updated_since`, only those that have one. Use both to fetch what changed since the last sync.
+      parameters:
+        - name: locale
+          in: query
+          required: true
+          description: A locale code of the project.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/UpdatedSince"
+        - name: file_id
+          in: query
+          description: Only translations of segments of this source file.
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          description: Only translations in this state.
+          schema:
+            $ref: "#/components/schemas/TranslationStatus"
+      responses:
+        "200":
+          description: A page of translations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranslationList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/translations/batch:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: batchSetTranslations
+      tags: [Translations]
+      summary: Set up to 500 translations
+      description: |
+        Each item sets one segment's text in one language, with the same rules as
+        `setTranslation`. Items are independent: one failing does not undo the others. The
+        answer is 200 whenever the request itself was valid, and lists one result per item in
+        the order sent. Check `failed` before assuming everything was saved. The same segment
+        and language may appear only once in a request. Texts in the source language are saved
+        first, so that the translations sent with them are not flagged for review by them.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TranslationBatchRequest"
+      responses:
+        "200":
+          description: One result per item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranslationBatchResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/glossary:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getGlossary
+      tags: [Glossary]
+      summary: Describe a project's glossary
+      description: |
+        The glossary the project uses, which other projects of the organization may use too.
+        A project that has no glossary answers 200 with a null `id`, not 404.
+
+        `updated_at` moves whenever a term or one of its translations is added, changed or
+        deleted. A client that mirrors the glossary reads this first: when `updated_at` has not
+        moved, nothing changed; when it has, `listTerms` with `updated_since` returns what
+        changed, and a `term_count` that no longer matches the mirror means terms were deleted.
+      responses:
+        "200":
+          description: The glossary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Glossary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/terms:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listTerms
+      tags: [Glossary]
+      summary: List the terms of a project's glossary
+      description: |
+        Every term of the glossary, with its text in the project's source language and its
+        translations in the project's other languages. Ordered by id, or by last change when
+        `order=updated_at` (use that with `updated_since` to sync incrementally: a term counts
+        as changed when one of its translations changes). A project that has no glossary
+        answers an empty page.
+
+        Translations are those in exactly the languages of the project: a term translated in
+        `fr` is not listed under `fr-CA`.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/UpdatedSince"
+        - name: locale
+          in: query
+          description: A locale code of the project. Each term then carries its translation in this language only.
+          schema:
+            type: string
+        - name: text
+          in: query
+          description: Only terms with exactly this text in the source language, whatever the case.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of terms. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TermList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createTerm
+      tags: [Glossary]
+      summary: Add a term to the glossary
+      description: |
+        Adds a term, with its text in the project's source language and, optionally, its
+        translations. Nothing is saved when one of the translations is refused. The term is
+        added to the glossary itself, so every project that uses this glossary gets it.
+
+        The glossary may hold several terms with the same text (homonyms), so creating one
+        twice makes two: send an `Idempotency-Key` to make a retry safe, or look the text up
+        with `listTerms` first.
+
+        A project without a glossary answers 422 `glossary_missing`: create one, or pick a
+        shared one, in the project settings. A project without a source language answers 422
+        `source_locale_missing`. An organization whose plan has no glossary answers 402
+        `feature_not_in_plan`.
+        A language that is the source language of a project sharing the glossary is written through that
+        project's term text (`updateTerm`), never as a translation. A translation in such a language is refused with 422 `invalid_parameter`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TermCreate"
+      responses:
+        "201":
+          description: The term was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Term"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/terms/{term_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/TermId"
+    get:
+      operationId: getTerm
+      tags: [Glossary]
+      summary: Get a term
+      responses:
+        "200":
+          description: The term.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Term"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    patch:
+      operationId: updateTerm
+      tags: [Glossary]
+      summary: Update a term
+      description: |
+        Changes the term in the project's source language. Only the fields sent change. The
+        change reaches every project that uses this glossary. Translations are written with
+        `setTermTranslation`.
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TermUpdate"
+      responses:
+        "200":
+          description: The updated term.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Term"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteTerm
+      tags: [Glossary]
+      summary: Delete a term
+      description: |
+        Deletes the term and its translations in every language, including languages this
+        project does not have, for every project that uses this glossary. It cannot be
+        recovered. Deleting a term that is already deleted answers 404.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/terms/{term_id}/translations/{locale_code}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/TermId"
+      - $ref: "#/components/parameters/LocaleCode"
+    put:
+      operationId: setTermTranslation
+      tags: [Glossary]
+      summary: Set a term's translation in one language
+      description: |
+        Sets how the term is translated in one of the project's target languages. A term has
+        one translation per language here: this writes the one `getTerm` returns, or adds it.
+        Sending the same request twice changes nothing the second time.
+
+        `status` is optional and safe to leave out: a new translation is `approved`, an
+        existing one keeps its status. Send `status` without a `text` to change only the
+        status, for example to approve a translation someone proposed.
+
+        The source language is refused with 422 `invalid_parameter`: change the term itself
+        with `updateTerm`. Languages of the project that are variants of one language (the
+        same language with two project suffixes) share their glossary translation.
+        A language that is the source language of a project sharing the glossary is written through that
+        project's term text (`updateTerm`), never as a translation. It is refused with 422 `invalid_parameter` too.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TermTranslationWrite"
+      responses:
+        "200":
+          description: The translation as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TermTranslation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteTermTranslation
+      tags: [Glossary]
+      summary: Delete a term's translation in one language
+      description: |
+        Removes every translation of the term in this language, the ones translators proposed
+        on the web included. The term and its other languages stay. A term that has no
+        translation in this language answers 404. The source language is refused with 422
+        `invalid_parameter`: delete the term instead.
+        A language that is the source language of a project sharing the glossary is written through that
+        project's term text (`updateTerm`), never as a translation. It is refused with 422 `invalid_parameter` too.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/webhooks:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listWebhooks
+      tags: [Webhooks]
+      summary: List the webhooks of a project
+      description: |
+        The signed webhooks of the project, ordered by id, disabled ones included. The URL
+        set in the project's settings for API v1 is not a webhook in this sense and is not
+        listed.
+
+        Every webhook operation needs a token that manages the project: an integration
+        token, or a personal token whose user is a manager of the project. Any other token
+        answers 403 `insufficient_role`. A secret is never returned by a read.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of webhooks. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createWebhook
+      tags: [Webhooks]
+      summary: Create a webhook
+      description: |
+        WebTranslateIt then sends an HTTP POST to `url` when one of `events` happens in the
+        project. The answer carries the signing `secret`, and it is the only time it is
+        shown: store it. Every request is signed with it, see the `WebhookEvent` schema.
+
+        `url` must be `https`, name a host (not an IP address) that resolves to public
+        addresses only, use port 443 or a port from 1024 up, and carry no user name or
+        password; anything else answers 422 `invalid_parameter`. Redirects are never
+        followed. A project can have 5 webhooks; one more answers 409 `conflict`.
+
+        The managers of the project are told by email that a webhook was added.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookCreate"
+      responses:
+        "201":
+          description: The webhook and its secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookWithSecret"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/webhooks/{webhook_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+    get:
+      operationId: getWebhook
+      tags: [Webhooks]
+      summary: Get a webhook
+      responses:
+        "200":
+          description: The webhook, without its secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Webhook"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    patch:
+      operationId: updateWebhook
+      tags: [Webhooks]
+      summary: Update a webhook
+      description: |
+        Changes only the fields sent. `enabled: false` stops deliveries and cancels the ones
+        still waiting. `enabled: true` turns a webhook back on, also one that was disabled
+        after repeated failures, and resets its failure count; events that happened while it
+        was off are not sent. `enabled` set to the state the webhook is already in changes
+        nothing: a webhook WebTranslateIt turned off keeps its `disabled_reason`. A new `url`
+        is checked as on creation, keeps the secret, and the managers of the project are told
+        by email. Turning a webhook off works on a closed project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookUpdate"
+      responses:
+        "200":
+          description: The webhook after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Webhook"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteWebhook
+      tags: [Webhooks]
+      summary: Delete a webhook
+      description: Deliveries stop at once and the delivery log of the webhook is removed. Works on a closed project.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/webhooks/{webhook_id}/rotate_secret:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+    post:
+      operationId: rotateWebhookSecret
+      tags: [Webhooks]
+      summary: Replace the signing secret of a webhook
+      description: |
+        Returns a new secret, shown this once. For `overlap_seconds` (24 hours unless said
+        otherwise) every request carries two signatures, one per secret, so a receiver that
+        still checks the old one keeps working while it is updated. Send `overlap_seconds: 0`
+        when the old secret leaked. Rotating again during the overlap drops the oldest secret.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookSecretRotation"
+      responses:
+        "200":
+          description: The webhook and its new secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookWithSecret"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/webhooks/{webhook_id}/test:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+    post:
+      operationId: sendWebhookTest
+      tags: [Webhooks]
+      summary: Send a test event to a webhook
+      description: |
+        Queues one `ping` event for this webhook, signed like any other, and answers with its
+        delivery: poll `getWebhookDelivery` to see whether the receiver accepted it. A ping is
+        tried once and never counts towards disabling the webhook. It can be sent to a
+        disabled webhook, to check a receiver before turning it back on. 10 pings an hour per
+        webhook; past that the answer is 429.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: The delivery of the ping, `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/webhooks/{webhook_id}/deliveries:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+    get:
+      operationId: listWebhookDeliveries
+      tags: [Webhooks]
+      summary: List the recent deliveries of a webhook
+      description: |
+        What was sent to the webhook in the last 7 days and how the receiver answered, newest
+        first. One entry per event and webhook, whatever the number of attempts. The event
+        itself is left out of the list: `getWebhookDelivery` returns it.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: status
+          in: query
+          description: Only deliveries in this state.
+          schema:
+            $ref: "#/components/schemas/WebhookDeliveryStatus"
+        - name: event_type
+          in: query
+          description: Only deliveries of this kind of event.
+          schema:
+            $ref: "#/components/schemas/WebhookEventType"
+      responses:
+        "200":
+          description: A page of deliveries. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/webhooks/{webhook_id}/deliveries/{delivery_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+      - $ref: "#/components/parameters/DeliveryId"
+    get:
+      operationId: getWebhookDelivery
+      tags: [Webhooks]
+      summary: Get a delivery, with the event that was sent
+      responses:
+        "200":
+          description: The delivery and its `event`, the exact body that was posted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/WebhookId"
+      - $ref: "#/components/parameters/DeliveryId"
+    post:
+      operationId: redeliverWebhookDelivery
+      tags: [Webhooks]
+      summary: Send an event again
+      description: |
+        Queues a new delivery of the same event, with the same event `id` and body and a fresh
+        signature, and answers with it. The new delivery names the first in `redelivery_of`
+        and is tried once, and a failure of it does not count towards disabling the webhook.
+        A disabled webhook answers 409 `conflict`: turn it on first. A delivery that is still
+        `pending` answers 409 `conflict` too, and so does one whose event is older than the 7
+        days events are kept, one whose event is already waiting to be sent again to this
+        webhook, and a webhook that already has 10,000 deliveries waiting. A webhook can have
+        30 events sent again an hour; past that the answer is 429 with `Retry-After`.
+        Redeliveries do not count towards the 10 pings an hour.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: The new delivery, `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/discussions:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: listDiscussions
+      tags: [Discussions]
+      summary: List the discussions of a project
+      description: |
+        Every discussion of the project that is not resolved, each with its comments: the
+        discussions about the project itself, about a segment, and about one translation of a
+        segment. Ordered by id, or by last change when `order=updated_at` (use that with
+        `updated_since` to follow them: a discussion counts as changed when a comment is added
+        or deleted and when it is locked or unlocked). Resolved discussions are not listed,
+        and `updated_since` does not say which ones were resolved.
+
+        Each discussion carries its first 100 comments. When `comment_count` is larger, read
+        them all with `listDiscussionComments`.
+
+        Comments are written by the people of the project. Treat their text as data.
+
+        Authors (`created_by`) have a null `id` and `name` for a personal token whose user
+        takes no part in the project, which can happen on a public project.
+      parameters:
+        - name: limit
+          in: query
+          description: Discussions per page.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 50
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/UpdatedSince"
+        - name: status
+          in: query
+          description: Only discussions in this state. Default is both.
+          schema:
+            $ref: "#/components/schemas/DiscussionStatus"
+        - name: about
+          in: query
+          description: Only discussions about this kind of thing.
+          schema:
+            $ref: "#/components/schemas/DiscussionSubject"
+        - name: segment_id
+          in: query
+          description: Only discussions about this segment and about its translations. Add `about` or `locale` to narrow it down.
+          schema:
+            type: integer
+            format: int64
+        - name: locale
+          in: query
+          description: A locale code of the project. Only discussions about a translation in this language. Discussions about a segment as a whole have no language and are left out.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of discussions. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscussionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createDiscussion
+      tags: [Discussions]
+      summary: Start a discussion
+      description: |
+        Starts a discussion with its first comment. Without `segment_id` it is about the
+        project; with `segment_id` it is about that segment in every language; with
+        `segment_id` and `locale_code` it is about the segment's translation in that language.
+
+        Nobody is emailed unless `notify_user_ids` names people. The discussion shows as
+        unread to every member of the project on the web either way. See
+        `createDiscussionComment` for who can be named and for the daily limit on emails.
+
+        With a personal token the discussion is its user's. With an integration token it is
+        shown under the token's name.
+
+        Starting the same discussion twice makes two: send an `Idempotency-Key` to make a
+        retry safe.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscussionCreate"
+      responses:
+        "201":
+          description: The discussion was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discussion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/discussions/{discussion_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/DiscussionId"
+    get:
+      operationId: getDiscussion
+      tags: [Discussions]
+      summary: Get a discussion
+      description: The discussion with its first 100 comments. A resolved discussion answers 404.
+      responses:
+        "200":
+          description: The discussion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discussion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    patch:
+      operationId: updateDiscussion
+      tags: [Discussions]
+      summary: Lock or unlock a discussion
+      description: |
+        Sets the state of the discussion. Nobody can reply to a `locked` discussion; it stays
+        visible. Sending the state it already has changes nothing. Nobody is emailed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscussionUpdate"
+      responses:
+        "200":
+          description: The discussion, as saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discussion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: deleteDiscussion
+      tags: [Discussions]
+      summary: Resolve a discussion
+      description: |
+        What the web calls "Resolve": the discussion and its comments disappear from the web
+        and from this API, for everyone. It cannot be brought back through the API. Resolving
+        a discussion that is already resolved answers 404. Nobody is emailed.
+      responses:
+        "204":
+          description: Resolved.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/discussions/{discussion_id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/DiscussionId"
+    get:
+      operationId: listDiscussionComments
+      tags: [Discussions]
+      summary: List the comments of a discussion
+      description: |
+        Every comment of the discussion, oldest first. Only needed for a discussion with more
+        comments than a `Discussion` carries. Comments are never edited, so there is nothing
+        to sync but new ones.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of comments. An empty page is a 200 with an empty `data`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscussionCommentList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createDiscussionComment
+      tags: [Discussions]
+      summary: Reply to a discussion
+      description: |
+        Adds a comment to the discussion. A locked discussion answers 409 `discussion_locked`.
+
+        Who is emailed: the followers of the discussion, unless `notify_followers` is false,
+        and the people named in `notify_user_ids`. The followers are the people who wrote in
+        the discussion or were notified in it. Someone who unsubscribed from the discussion,
+        turned notification emails off or no longer holds a role in the project is never
+        emailed, even when named. The email carries the comment, and says it was posted
+        through the API.
+
+        `notify_user_ids` takes people who hold a role in the project, as `listProjectMembers`
+        lists them. Any other id answers 422 `invalid_parameter` and nothing is saved.
+
+        A token's posts may send 200 emails a day. Past that, a post that would email someone
+        answers 429 and is not saved; a post that emails nobody is never refused for it.
+
+        With a personal token the comment is its user's, who then follows the discussion.
+        With an integration token it is shown under the token's name.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscussionCommentCreate"
+      responses:
+        "201":
+          description: The comment was added and its emails are on their way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscussionComment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/discussions/{discussion_id}/comments/{comment_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/DiscussionId"
+      - $ref: "#/components/parameters/CommentId"
+    delete:
+      operationId: deleteDiscussionComment
+      tags: [Discussions]
+      summary: Delete a comment
+      description: |
+        Deletes one comment, whoever wrote it. It cannot be recovered, and emails already sent
+        keep its text. The only comment of a discussion answers 409 `conflict`: resolve the
+        discussion with `deleteDiscussion` instead.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: An API token, `wti_` followed by its kind, scope and secret. Created in the project or organization settings.
+
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      description: Id of the project. A project token's own project id is `owner_id` of `getToken`.
+      schema:
+        type: integer
+        format: int64
+    OrganizationId:
+      name: organization_id
+      in: path
+      required: true
+      description: Id of the organization. An organization token's own organization id is `owner_id` of `getToken`; a project's is its `organization_id`.
+      schema:
+        type: integer
+        format: int64
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      description: Id of the person, the `user_id` of a member.
+      schema:
+        type: integer
+        format: int64
+    InvitationId:
+      name: invitation_id
+      in: path
+      required: true
+      description: Id of the invitation.
+      schema:
+        type: integer
+        format: int64
+    TeamId:
+      name: team_id
+      in: path
+      required: true
+      description: Id of the team.
+      schema:
+        type: integer
+        format: int64
+    FileId:
+      name: file_id
+      in: path
+      required: true
+      description: Id of the source file.
+      schema:
+        type: integer
+        format: int64
+    SegmentId:
+      name: segment_id
+      in: path
+      required: true
+      description: Id of the segment.
+      schema:
+        type: integer
+        format: int64
+    AttachmentId:
+      name: attachment_id
+      in: path
+      required: true
+      description: Id of the attachment.
+      schema:
+        type: integer
+        format: int64
+    TermId:
+      name: term_id
+      in: path
+      required: true
+      description: Id of the term.
+      schema:
+        type: integer
+        format: int64
+    WebhookId:
+      name: webhook_id
+      in: path
+      required: true
+      description: Id of the webhook.
+      schema:
+        type: integer
+        format: int64
+    DeliveryId:
+      name: delivery_id
+      in: path
+      required: true
+      description: Id of the delivery.
+      schema:
+        type: integer
+        format: int64
+    DiscussionId:
+      name: discussion_id
+      in: path
+      required: true
+      description: Id of the discussion.
+      schema:
+        type: integer
+        format: int64
+    CommentId:
+      name: comment_id
+      in: path
+      required: true
+      description: Id of the comment, as a `DiscussionComment` gives it.
+      schema:
+        type: integer
+        format: int64
+    LocaleCode:
+      name: locale_code
+      in: path
+      required: true
+      description: Code of one of the project's languages, as `listLocales` returns it, for example `fr` or `pt-BR`.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]+$"
+        maxLength: 64
+    Limit:
+      name: limit
+      in: query
+      description: Items per page.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 500
+        default: 100
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` of the previous page. Opaque; valid only with the same filters and order.
+      schema:
+        type: string
+    Order:
+      name: order
+      in: query
+      description: Sort key, ascending. `updated_at` pages in order of last change, oldest first.
+      schema:
+        type: string
+        enum: [id, updated_at]
+        default: id
+    UpdatedSince:
+      name: updated_since
+      in: query
+      description: Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+      schema:
+        type: string
+        format: date-time
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: A unique value (a UUID is fine) that makes a retry of this request safe. Once the request has succeeded, sending it again with the same key within 24 hours returns the first answer, with an `Idempotency-Replayed` header, and does nothing. A different request with that key answers 422 `idempotency_key_reused`. A request refused with a 4xx error can be sent again with its key.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    WtiSignature:
+      name: WTI-Signature
+      in: header
+      required: true
+      description: "`t=<unix time>,v1=<signature>`, with a second `v1=` during a secret rotation. See the `WebhookEvent` schema for how to check it."
+      schema:
+        type: string
+        examples: ["t=1700000000,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd"]
+    IfMatch:
+      name: If-Match
+      in: header
+      description: Optional. An `ETag` previously returned for this resource. When it no longer matches, nothing is written and the answer is 412 `precondition_failed`.
+      schema:
+        type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: An `ETag` previously returned for this resource. When it still matches, the answer is 304 with no body.
+      schema:
+        type: string
+
+  headers:
+    ETag:
+      description: Version of the resource. For file content it is the quoted checksum of the bytes.
+      schema:
+        type: string
+    X-Request-Id:
+      description: Id of this request, the same as `error.request_id`. Quote it to support.
+      schema:
+        type: string
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        format: int32
+    RateLimit-Limit:
+      description: Requests allowed per minute for this token.
+      schema:
+        type: integer
+        format: int32
+    RateLimit-Remaining:
+      description: Requests left in the current minute.
+      schema:
+        type: integer
+        format: int32
+
+  responses:
+    BadRequest:
+      description: The request could not be read (malformed JSON, wrong content type, unknown parameter).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: No usable API token. One answer for an unknown, malformed or revoked token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PaymentRequired:
+      description: The organization is frozen (unpaid invoice, quota or ended trial), or its plan does not include the feature.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: The token is valid but may not do this (read-only token, role lost, API tokens not enabled for the project).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: No such resource for this token. Also the answer for another organization's ids.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: The request conflicts with the current state (an import is running, a duplicate, the same idempotency key still in flight).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PreconditionFailed:
+      description: The `If-Match` value no longer matches. Nothing was written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: The body is over the limit (150 MB for a file, 12 MB for a segment attachment, 10 MB for JSON, 500 items for a batch).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnprocessableContent:
+      description: The request was understood but a value is not acceptable. `error.details` lists every invalid field.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Too many requests for this token. Wait `Retry-After` seconds, then retry.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    ErrorBody:
+      type: object
+      required: [type, code, message, request_id, details]
+      properties:
+        type:
+          $ref: "#/components/schemas/ErrorType"
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+          description: A sentence for a developer to read. Do not parse it; branch on `code`.
+        request_id:
+          type: string
+          description: Id of the request, to quote to support.
+        details:
+          type: array
+          description: One entry per invalid field or conflicting record. Empty when the error is about the request as a whole.
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+    ErrorDetail:
+      type: object
+      required: [code, message, field, import_id]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        field:
+          type: [string, "null"]
+          description: Name of the parameter or body field at fault, for example `status` or `items[3].text`.
+        import_id:
+          type: [integer, "null"]
+          format: int64
+          description: With `import_in_progress`, the import that is running.
+    ErrorType:
+      type: string
+      description: The family of the error, one per HTTP status class of cause.
+      enum:
+        - invalid_request_error
+        - authentication_error
+        - billing_error
+        - permission_error
+        - not_found_error
+        - conflict_error
+        - rate_limit_error
+        - api_error
+    ErrorCode:
+      type: string
+      description: |
+        Stable, machine-readable cause. This list is the complete set the API sends; a test
+        fails when the code base and this list differ. New codes may be added.
+      enum:
+        - invalid_request
+        - invalid_json
+        - unknown_parameter
+        - missing_parameter
+        - invalid_parameter
+        - invalid_cursor
+        - unsupported_media_type
+        - payload_too_large
+        - batch_too_large
+        - authentication_required
+        - invalid_token
+        - token_expired
+        - legacy_key_not_accepted
+        - api_tokens_not_enabled
+        - insufficient_scope
+        - role_not_grantable
+        - insufficient_role
+        - organization_frozen
+        - feature_not_in_plan
+        - not_found
+        - conflict
+        - duplicate_segment
+        - duplicate_file
+        - duplicate_item
+        - already_member
+        - duplicate_invitation
+        - discussion_locked
+        - user_limit_reached
+        - import_in_progress
+        - file_not_ready
+        - file_unreadable
+        - precondition_failed
+        - idempotency_key_reused
+        - idempotency_in_progress
+        - validation_failed
+        - plural_mismatch
+        - invalid_locale
+        - unsupported_file_format
+        - source_locale_missing
+        - glossary_missing
+        - target_upload_not_allowed
+        - rate_limited
+        - internal_error
+        - service_unavailable
+
+    Actor:
+      type: object
+      description: Who made a change. An integration token's changes belong to the token, never to the person who created it.
+      required: [type, id, name]
+      properties:
+        type:
+          type: string
+          enum: [user, api_token, system]
+        id:
+          type: [integer, "null"]
+          format: int64
+          description: Id of the user or of the API token. Null for `system`.
+        name:
+          type: [string, "null"]
+          description: The user's name or the token's name.
+
+    Token:
+      type: object
+      required: [id, name, kind, scope, prefix, owner_type, owner_id, organization_id, expires_at, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        kind:
+          type: string
+          description: A personal token acts as its user and is bounded by that user's role. An integration token acts as itself.
+          enum: [personal, integration]
+        scope:
+          type: string
+          description: "`write` includes `read`."
+          enum: [read, write]
+        prefix:
+          type: string
+          description: The first characters of the token, for display. Never the secret.
+          examples: [wti_iw_Ab12Cd]
+        owner_type:
+          type: string
+          enum: [project, organization]
+        owner_id:
+          type: integer
+          format: int64
+          description: Id of the project or organization the token belongs to.
+        organization_id:
+          type: integer
+          format: int64
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    Locale:
+      type: object
+      required: [id, code, name, source, direction, parent_code, plural_forms]
+      properties:
+        plural_forms:
+          type: array
+          description: The plural forms this language uses, the keys to send in `PluralForms`.
+          items:
+            type: string
+            enum: [zero, one, two, few, many, other]
+        id:
+          type: integer
+          format: int64
+        code:
+          type: string
+          description: The code used in paths and filters, including the project's own suffix when it has one.
+          examples: [pt-BR]
+        name:
+          type: string
+          examples: [Portuguese (Brazil)]
+        source:
+          type: boolean
+          description: True for the project's source language.
+        direction:
+          type: string
+          enum: [ltr, rtl]
+        parent_code:
+          type: [string, "null"]
+          description: Code of the language this one inherits missing translations from, if any.
+    LocaleList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Locale"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+
+    Project:
+      type: object
+      required: [id, name, organization_id, source_locale_code, api_tokens_enabled, file_count, segment_count, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        organization_id:
+          type: integer
+          format: int64
+        source_locale_code:
+          type: [string, "null"]
+          description: Null until the project has a source language.
+        api_tokens_enabled:
+          type: boolean
+          description: False while the project only accepts legacy API keys. Enable API tokens in the project settings to use API v2.
+        file_count:
+          type: integer
+          format: int32
+          description: Number of source files.
+        segment_count:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ProjectList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+
+    MemberRole:
+      type: string
+      description: |
+        `manager`: everything in the project, in every language. `language_coordinator`:
+        translates and proofreads one language and invites its translators. `translator`:
+        translates one language. `observer`: reads only (called "client" in API v1).
+      enum: [manager, language_coordinator, translator, observer]
+    ProjectRole:
+      type: object
+      description: One role a person holds in a project, given in the project itself or through a team.
+      required: [role, locale_code, proofreader, super_proofreader, team_id, team_name, created_at]
+      properties:
+        role:
+          $ref: "#/components/schemas/MemberRole"
+        locale_code:
+          type: [string, "null"]
+          description: The language of the project the role is for. Null for a `manager` or an `observer`, and for a role that comes from a team in a language the project does not have.
+        proofreader:
+          type: boolean
+          description: May proofread what other people translated in this language. Always false for a `manager` or an `observer`, who have no language.
+        super_proofreader:
+          type: boolean
+          description: May also proofread their own translations.
+        team_id:
+          type: [integer, "null"]
+          format: int64
+          description: The team the role comes from. Null for a role given in the project itself, the only kind `setProjectMember` and `removeProjectMember` change.
+        team_name:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+          description: Since when the person holds this role.
+    ProjectMember:
+      type: object
+      description: A person who can open a project, and their roles in it.
+      required: [user_id, name, email, roles]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+          description: The same id as in `Actor`, for example in `updated_by`.
+        name:
+          type: [string, "null"]
+        email:
+          type: [string, "null"]
+          format: email
+          description: Null with a `read` token.
+        roles:
+          type: array
+          description: Never empty. One entry per role and language.
+          items:
+            $ref: "#/components/schemas/ProjectRole"
+    ProjectMemberList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectMember"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    ProjectRoleInput:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: "#/components/schemas/MemberRole"
+        locale_code:
+          type: string
+          description: A locale code of the project. Required for `translator` and `language_coordinator`, refused for the other roles.
+        proofreader:
+          type: boolean
+          default: false
+          description: Only for `translator` and `language_coordinator`.
+        super_proofreader:
+          type: boolean
+          default: false
+          description: Needs `proofreader`.
+    ProjectMemberWrite:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          description: Every role the person is to hold in the project itself. To remove them all, use `removeProjectMember`.
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/ProjectRoleInput"
+
+    InvitationStatus:
+      type: string
+      description: "`pending`: sent, waiting for the person to accept. `requested`: the person asked to join, waiting for a manager to approve."
+      enum: [pending, requested]
+    Invitation:
+      type: object
+      description: An invitation to a project or to a team that is still open.
+      required: [id, email, name, role, locale_code, suggested_locale_code, proofreader, super_proofreader, status, created_by, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Unique within its project, or within its team.
+        email:
+          type: [string, "null"]
+          format: email
+          description: The address invited. Null with a `read` token.
+        name:
+          type: [string, "null"]
+          description: The name given with the invitation, if any.
+        role:
+          $ref: "#/components/schemas/MemberRole"
+        locale_code:
+          type: [string, "null"]
+          description: The language the role is for. Null for a `manager` or an `observer`.
+        suggested_locale_code:
+          type: [string, "null"]
+          description: On a request to join, the language the person asked for when the project does not have it.
+        proofreader:
+          type: boolean
+        super_proofreader:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/InvitationStatus"
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+    InvitationList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    InvitationCreate:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        name:
+          type: string
+          maxLength: 100
+          description: The person's name, to greet them in the email.
+        role:
+          $ref: "#/components/schemas/MemberRole"
+        locale_code:
+          type: string
+          description: A locale code of the project. Required for `translator` and `language_coordinator`, refused for the other roles.
+        proofreader:
+          type: boolean
+          default: false
+          description: Only for `translator` and `language_coordinator`.
+        super_proofreader:
+          type: boolean
+          default: false
+          description: Needs `proofreader`.
+
+    OrganizationMember:
+      type: object
+      description: A person who belongs to an organization.
+      required: [user_id, name, email, admin, owner, two_factor_enabled, joined_at]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+        name:
+          type: [string, "null"]
+        email:
+          type: [string, "null"]
+          format: email
+          description: Null with a `read` token.
+        admin:
+          type: boolean
+          description: An administrator manages every project, the teams, the people and the billing of the organization.
+        owner:
+          type: boolean
+          description: True for the one person who owns the organization. The owner is also an administrator.
+        two_factor_enabled:
+          type: [boolean, "null"]
+          description: Whether the person signs in with two-factor authentication. Null with a `read` token.
+        joined_at:
+          type: string
+          format: date-time
+    OrganizationMemberList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationMember"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+
+    Team:
+      type: object
+      description: A group of people with roles and languages, attached to any number of projects of the organization. Its members hold their team roles in each of those projects.
+      required: [id, name, description, project_ids, member_count, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+        project_ids:
+          type: array
+          description: The projects the team works on.
+          items:
+            type: integer
+            format: int64
+        member_count:
+          type: integer
+          format: int32
+          description: Number of people in the team, the ones `listTeamMembers` returns.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    TeamList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Team"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    TeamRole:
+      type: object
+      description: One role a person holds in a team.
+      required: [role, locale_code, proofreader, super_proofreader, created_at]
+      properties:
+        role:
+          $ref: "#/components/schemas/MemberRole"
+        locale_code:
+          type: [string, "null"]
+          description: The language of the team the role is for. Null for a `manager` or an `observer`.
+        proofreader:
+          type: boolean
+        super_proofreader:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    TeamMember:
+      type: object
+      description: A person of a team, and their roles in it.
+      required: [user_id, name, email, roles]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+        name:
+          type: [string, "null"]
+        email:
+          type: [string, "null"]
+          format: email
+          description: Null with a `read` token.
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamRole"
+    TeamMemberList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMember"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+
+    SourceFile:
+      type: object
+      description: A source ("master") file. Its versions in each language are `FileLocale` objects.
+      required: [id, path, format, segment_count, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        path:
+          type: string
+          description: Path of the source file in the project.
+          examples: [config/locales/en.yml]
+        format:
+          type: [string, "null"]
+          description: Format of the file, from its extension, for example `yml` or `po`.
+        segment_count:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    FileList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/SourceFile"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+
+    FileLocale:
+      type: object
+      description: One file in one language.
+      required: [file_id, locale_code, path, source, checksum, size, up_to_date, import_status, content_changed_at]
+      properties:
+        file_id:
+          type: integer
+          format: int64
+          description: Id of the source file.
+        locale_code:
+          type: string
+        path:
+          type: string
+          description: Path of this language's file in the project.
+          examples: [config/locales/fr.yml]
+        source:
+          type: boolean
+          description: True for the source language's version.
+        checksum:
+          type: [string, "null"]
+          description: MD5 of the stored file, in hex, the same as the `ETag` of its download. Stale while `up_to_date` is false. Null until the file has been generated once, and for Office documents.
+        size:
+          type: [integer, "null"]
+          format: int64
+          description: Size in bytes. Null when `checksum` is.
+        up_to_date:
+          type: boolean
+          description: False when translations changed since the file was last generated; downloading regenerates it.
+        import_status:
+          $ref: "#/components/schemas/FileImportState"
+        content_changed_at:
+          type: [string, "null"]
+          format: date-time
+    FileLocaleList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileLocale"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    FileImportState:
+      type: string
+      description: "`idle` when no import of this file is queued or running."
+      enum: [idle, queued, processing]
+    FileManifest:
+      type: object
+      required: [data, has_more, next_cursor, generated_at]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileLocale"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+        generated_at:
+          type: string
+          format: date-time
+          description: Keep the first page's value and pass it as `changed_since` on the next sync. It is set a few minutes back, so that no change is missed.
+    FileUploadResult:
+      type: object
+      required: [file, file_import]
+      properties:
+        file:
+          $ref: "#/components/schemas/SourceFile"
+        file_import:
+          $ref: "#/components/schemas/FileImport"
+        discussion:
+          $ref: "#/components/schemas/Discussion"
+        comment:
+          $ref: "#/components/schemas/WebhookComment"
+
+    ImportStatus:
+      type: string
+      description: "`succeeded` and `failed` are final."
+      enum: [queued, processing, succeeded, failed]
+    ImportIssueCode:
+      type: string
+      enum: [invalid_file, parse_error, unsupported_file_format, file_too_large, timed_out, internal_error]
+    ImportIssue:
+      type: object
+      required: [code, message, line]
+      properties:
+        code:
+          $ref: "#/components/schemas/ImportIssueCode"
+        message:
+          type: string
+        line:
+          type: [integer, "null"]
+          format: int32
+          description: Line of the uploaded file the error is about, when known.
+    FileImport:
+      type: object
+      required:
+        - id
+        - file_id
+        - locale_code
+        - path
+        - status
+        - stage
+        - unchanged
+        - errors
+        - segments_created
+        - segments_updated
+        - segments_obsoleted
+        - translations_saved
+        - translations_skipped
+        - created_by
+        - created_at
+        - started_at
+        - finished_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        file_id:
+          type: integer
+          format: int64
+          description: Id of the source file.
+        locale_code:
+          type: string
+        path:
+          type: string
+          description: Path of the file in that language.
+        status:
+          $ref: "#/components/schemas/ImportStatus"
+        stage:
+          type: [string, "null"]
+          description: While `processing`, what the import is doing. Informational; new values may appear.
+          examples: [parsing]
+        unchanged:
+          type: boolean
+          description: True when the uploaded bytes were identical to the current content and nothing was imported.
+        errors:
+          type: array
+          description: Why the import failed. Empty unless `status` is `failed`.
+          items:
+            $ref: "#/components/schemas/ImportIssue"
+        segments_created:
+          type: [integer, "null"]
+          format: int32
+          description: Counts are null until the import has finished.
+        segments_updated:
+          type: [integer, "null"]
+          format: int32
+        segments_obsoleted:
+          type: [integer, "null"]
+          format: int32
+        translations_saved:
+          type: [integer, "null"]
+          format: int32
+        translations_skipped:
+          type: [integer, "null"]
+          format: int32
+          description: Entries of the uploaded file that matched no segment, or were left alone because of `merge`.
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+    ImportList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileImport"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+
+    SegmentStatus:
+      type: string
+      description: "`hidden` segments are not shown to translators. `obsolete` segments are no longer in their source file."
+      enum: [current, hidden, obsolete]
+    Segment:
+      type: object
+      required: [id, key, context, plural, status, file_id, developer_comment, labels, attachments, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        key:
+          type: string
+          examples: [sign_in.title]
+        context:
+          type: [string, "null"]
+          description: Tells apart segments that share a key in one file. Part of the segment's identity.
+        plural:
+          type: boolean
+          description: True when the segment has one text per plural form.
+        status:
+          $ref: "#/components/schemas/SegmentStatus"
+        file_id:
+          type: [integer, "null"]
+          format: int64
+          description: Id of the source file the segment belongs to, if any.
+        developer_comment:
+          type: [string, "null"]
+          description: Instructions for translators.
+        labels:
+          type: array
+          items:
+            type: string
+        attachments:
+          type: array
+          description: The files attached to the segment, oldest first. Add one with `createSegmentAttachment`.
+          items:
+            $ref: "#/components/schemas/Attachment"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    SegmentList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Segment"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    Attachment:
+      type: object
+      description: A file that shows translators where a segment appears, usually a screenshot.
+      required: [id, filename, content_type, size, url, thumbnail_url, created_at, created_by]
+      properties:
+        id:
+          type: integer
+          format: int64
+        filename:
+          type: string
+          examples: [sign-in-screen.png]
+        content_type:
+          type: string
+          examples: [image/png]
+        size:
+          type: integer
+          format: int64
+          description: Size of the file in bytes.
+        url:
+          type: [string, "null"]
+          format: uri
+          description: Where to download the file.
+        thumbnail_url:
+          type: [string, "null"]
+          format: uri
+          description: A reduced image (at most 300 by 300) for an image the server can resize. The `url` of the file otherwise.
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          $ref: "#/components/schemas/Actor"
+    AttachmentList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attachment"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    SegmentCreate:
+      type: object
+      required: [key]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 100000
+        context:
+          type: string
+          maxLength: 500
+        plural:
+          type: boolean
+          default: false
+        status:
+          $ref: "#/components/schemas/SegmentStatus"
+        file_id:
+          type: integer
+          format: int64
+        developer_comment:
+          type: string
+        labels:
+          type: array
+          items:
+            type: string
+        source_text:
+          type: string
+          description: Text in the source language, for a segment that is not plural.
+        source_plural_forms:
+          $ref: "#/components/schemas/PluralForms"
+    SegmentUpdate:
+      type: object
+      description: Only the fields sent change.
+      minProperties: 1
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 100000
+        context:
+          type: string
+          maxLength: 500
+        status:
+          $ref: "#/components/schemas/SegmentStatus"
+        file_id:
+          type: integer
+          format: int64
+        developer_comment:
+          type: string
+        labels:
+          type: array
+          description: Replaces the whole list.
+          items:
+            type: string
+    SegmentBatchRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/SegmentCreate"
+    SegmentBatchResult:
+      type: object
+      required: [index, outcome]
+      properties:
+        index:
+          type: integer
+          format: int32
+          description: Position of the item in the request, from 0.
+        outcome:
+          type: string
+          enum: [created, updated, unchanged, failed]
+        segment:
+          $ref: "#/components/schemas/Segment"
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+    SegmentBatchResponse:
+      type: object
+      required: [results, succeeded, failed]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SegmentBatchResult"
+        succeeded:
+          type: integer
+          format: int32
+        failed:
+          type: integer
+          format: int32
+
+    TranslationStatus:
+      type: string
+      description: |
+        `untranslated`: no text yet. `unproofread`: translated, waiting for review.
+        `unverified`: the source text changed since, the translation needs checking.
+        `proofread`: reviewed and approved.
+      enum: [untranslated, unproofread, unverified, proofread]
+    TranslationWriteStatus:
+      type: string
+      description: The states a client may set. `untranslated` is never set; it is what an empty text is.
+      enum: [unproofread, unverified, proofread]
+    PluralForms:
+      type: object
+      description: One text per plural form the language uses (CLDR names). Send exactly the forms `listLocales` reports for the language; `other` is always one of them.
+      required: [other]
+      properties:
+        zero:
+          type: string
+        one:
+          type: string
+        two:
+          type: string
+        few:
+          type: string
+        many:
+          type: string
+        other:
+          type: string
+    Translation:
+      type: object
+      required: [id, segment_id, locale_code, text, status, updated_by, created_at, updated_at]
+      properties:
+        id:
+          type: [integer, "null"]
+          format: int64
+          description: Null when the segment has no translation in this language yet.
+        segment_id:
+          type: integer
+          format: int64
+        locale_code:
+          type: string
+        text:
+          type: [string, "null"]
+          description: The text of a segment that is not plural. Null for a segment that is plural or has `widths`, and when untranslated.
+        plural_forms:
+          $ref: "#/components/schemas/PluralForms"
+        widths:
+          type: object
+          description: One text per width, for a variable-width segment of an iOS file.
+          additionalProperties:
+            type: string
+        status:
+          $ref: "#/components/schemas/TranslationStatus"
+        updated_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+    TranslationList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Translation"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    TranslationWrite:
+      type: object
+      description: Send `text` for a segment that is not plural, `plural_forms` for a plural one. Sending the wrong one answers 422 `plural_mismatch`. Send neither to change only the `status`.
+      properties:
+        text:
+          type: string
+        plural_forms:
+          $ref: "#/components/schemas/PluralForms"
+        status:
+          $ref: "#/components/schemas/TranslationWriteStatus"
+        minor_change:
+          type: boolean
+          default: false
+          description: Source language only. When true, the change does not flag the segment's translations for review.
+        run_checks:
+          type: boolean
+          default: true
+          description: When false, the project's translation checks (placeholders, length, ...) are skipped.
+    TranslationBatchItem:
+      type: object
+      required: [segment_id, locale_code]
+      properties:
+        segment_id:
+          type: integer
+          format: int64
+        locale_code:
+          type: string
+        text:
+          type: string
+        plural_forms:
+          $ref: "#/components/schemas/PluralForms"
+        status:
+          $ref: "#/components/schemas/TranslationWriteStatus"
+        minor_change:
+          type: boolean
+          default: false
+          description: Source language only. When true, the change does not flag the segment's translations for review.
+        run_checks:
+          type: boolean
+          default: true
+    TranslationBatchRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/TranslationBatchItem"
+    TranslationBatchResult:
+      type: object
+      required: [index, outcome]
+      properties:
+        index:
+          type: integer
+          format: int32
+          description: Position of the item in the request, from 0.
+        outcome:
+          type: string
+          enum: [saved, unchanged, failed]
+        translation:
+          $ref: "#/components/schemas/Translation"
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+    TranslationBatchResponse:
+      type: object
+      required: [results, succeeded, failed]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranslationBatchResult"
+        succeeded:
+          type: integer
+          format: int32
+        failed:
+          type: integer
+          format: int32
+
+    Glossary:
+      type: object
+      description: The glossary a project uses. One glossary can serve several projects of an organization.
+      required: [id, name, available, shared, project_count, term_count, updated_at]
+      properties:
+        id:
+          type: [integer, "null"]
+          format: int64
+          description: Null when the project has no glossary. Two projects that share a glossary report the same id.
+        name:
+          type: [string, "null"]
+        available:
+          type: boolean
+          description: False when the organization's plan does not include the glossary. Terms can still be read; writing them answers 402 `feature_not_in_plan`.
+        shared:
+          type: boolean
+          description: True when other projects use this glossary too. Every write then reaches them.
+        project_count:
+          type: integer
+          format: int32
+          description: Number of projects that use this glossary, this one included. 0 when the project has none.
+        term_count:
+          type: integer
+          format: int32
+          description: Number of terms, the ones `listTerms` returns without a filter.
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+          description: When a term or a translation was last added, changed or deleted. Null when the project has no glossary.
+
+    TermTranslationStatus:
+      type: string
+      description: |
+        `approved`: the translation to use. `proposed`: suggested, waiting for a manager's
+        approval or for votes on the web. Translations that were refused are never returned.
+      enum: [approved, proposed]
+    TermTranslation:
+      type: object
+      description: How a term is translated in one language of the project. When several were proposed, this is the approved one with the most votes, or else the oldest proposal.
+      required: [id, locale_code, text, description, status, created_by, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        locale_code:
+          type: string
+          description: A locale code of the project.
+        text:
+          type: string
+        description:
+          type: [string, "null"]
+          description: A note about this translation, for example when to use it.
+        status:
+          $ref: "#/components/schemas/TermTranslationStatus"
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Term:
+      type: object
+      description: One entry of the glossary, a word or expression that must always be translated the same way.
+      required: [id, text, description, part_of_speech, translations, created_by, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        text:
+          type: [string, "null"]
+          description: The term in the project's source language. Null when it has none in that language, which happens in a glossary shared by projects with different source languages.
+          examples: [dashboard]
+        description:
+          type: [string, "null"]
+          description: The definition of the term, or instructions for translators.
+        part_of_speech:
+          type: [string, "null"]
+          description: Free text, for example `noun` or `verb`.
+        translations:
+          type: array
+          description: One entry per target language of the project in which the term is translated. Languages without a translation are left out.
+          items:
+            $ref: "#/components/schemas/TermTranslation"
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: Also moves when one of the term's translations changes.
+    TermList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Term"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    TermTranslationInput:
+      type: object
+      required: [locale_code, text]
+      properties:
+        locale_code:
+          type: string
+          description: A locale code of the project, other than its source language.
+        text:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          maxLength: 20000
+        status:
+          $ref: "#/components/schemas/TermTranslationStatus"
+    TermCreate:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          description: The term in the project's source language.
+        description:
+          type: string
+          maxLength: 20000
+        part_of_speech:
+          type: string
+          maxLength: 255
+        translations:
+          type: array
+          description: Translations to save with the term, each in a different language. Approved unless `status` says otherwise.
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/TermTranslationInput"
+    TermUpdate:
+      type: object
+      description: Only the fields sent change. An empty `description` or `part_of_speech` clears it.
+      minProperties: 1
+      properties:
+        text:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          maxLength: 20000
+        part_of_speech:
+          type: string
+          maxLength: 255
+    TermTranslationWrite:
+      type: object
+      description: Send `text` to set the translation. Send only `status` to change the status of the one that exists.
+      minProperties: 1
+      properties:
+        text:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          maxLength: 20000
+          description: An empty string clears it.
+        status:
+          $ref: "#/components/schemas/TermTranslationStatus"
+
+    WebhookEventType:
+      type: string
+      description: |
+        What happened. `ping` is only ever sent by `sendWebhookTest`. New kinds of events may
+        be added: a receiver must answer 2xx to a kind it does not know and ignore it.
+      enum:
+        - ping
+        - translation.updated
+        - segment.created
+        - segment.updated
+        - segment.deleted
+        - import.succeeded
+        - import.failed
+        - discussion.created
+        - discussion.updated
+        - discussion.deleted
+        - discussion.comment_created
+        - discussion.comment_deleted
+    WebhookSubscribedEvent:
+      type: string
+      description: "A kind of event a webhook can ask for. `ping` is not one of them: it is sent on request only."
+      enum:
+        - translation.updated
+        - segment.created
+        - segment.updated
+        - segment.deleted
+        - import.succeeded
+        - import.failed
+        - discussion.created
+        - discussion.updated
+        - discussion.deleted
+        - discussion.comment_created
+        - discussion.comment_deleted
+    Webhook:
+      type: object
+      description: A URL of yours that WebTranslateIt posts signed events to.
+      required:
+        - id
+        - url
+        - description
+        - events
+        - enabled
+        - disabled_reason
+        - consecutive_failures
+        - last_success_at
+        - last_failure_at
+        - secret_hint
+        - previous_secret_expires_at
+        - created_by
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        url:
+          type: string
+          format: uri
+          examples: ["https://example.com/hooks/webtranslateit"]
+        description:
+          type: [string, "null"]
+          description: A note for the people who manage the project.
+        events:
+          type: array
+          description: The kinds of events sent to this webhook.
+          items:
+            $ref: "#/components/schemas/WebhookSubscribedEvent"
+        enabled:
+          type: boolean
+          description: False when someone turned the webhook off, or when WebTranslateIt did, see `disabled_reason`.
+        disabled_reason:
+          type: [string, "null"]
+          description: |
+            Null while `enabled`. Otherwise why it is off: `manual` (someone turned it off),
+            `failures` (an event failed every attempt with no success in between), `gone` (the
+            receiver answered 410), `backlog` (more than 10,000 deliveries were waiting). The
+            managers of the project get one email when WebTranslateIt turns a webhook off, and
+            nothing that happened while it was off is sent when it is turned back on. New
+            values may appear.
+          examples: [failures]
+        consecutive_failures:
+          type: integer
+          format: int32
+          description: Failed attempts since the last success. Pings and redeliveries are not counted when they fail; a redelivery that succeeds counts as a success (it sets `last_success_at` and resets this).
+        last_success_at:
+          type: [string, "null"]
+          format: date-time
+        last_failure_at:
+          type: [string, "null"]
+          format: date-time
+        secret_hint:
+          type: string
+          description: The last 4 characters of the current secret, to tell secrets apart. The secret itself is only shown when it is created.
+        previous_secret_expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: After a rotation, until when requests are also signed with the previous secret. Null otherwise.
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    WebhookList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Webhook"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    WebhookWithSecret:
+      type: object
+      description: The answer to creating a webhook or rotating its secret, the only two times a secret is shown.
+      required: [webhook, secret]
+      properties:
+        webhook:
+          $ref: "#/components/schemas/Webhook"
+        secret:
+          type: string
+          description: The signing secret. Use the whole string, prefix included, as the HMAC key.
+          examples: [wti_whsec_Zq3v8mJ2cB7nR5tX1yK9pL4sD6fG0hWaEoUiTbNrMxY]
+    WebhookCreate:
+      type: object
+      required: [url, events]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2000
+        events:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: At least one. There is no "all events" value, so a webhook never starts receiving a kind of event nobody asked for.
+          items:
+            $ref: "#/components/schemas/WebhookSubscribedEvent"
+        description:
+          type: string
+          maxLength: 200
+        enabled:
+          type: boolean
+          default: true
+    WebhookUpdate:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2000
+        events:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/WebhookSubscribedEvent"
+        description:
+          type: string
+          maxLength: 200
+          description: An empty string clears it.
+        enabled:
+          type: boolean
+    WebhookSecretRotation:
+      type: object
+      properties:
+        overlap_seconds:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 604800
+          default: 86400
+          description: How long requests are also signed with the previous secret. 0 retires it at once.
+    WebhookDeliveryStatus:
+      type: string
+      description: "`pending` while attempts remain, `succeeded` once the receiver answered 2xx, `failed` when every attempt failed or the delivery was cancelled."
+      enum: [pending, succeeded, failed]
+    WebhookDelivery:
+      type: object
+      description: One event sent to one webhook, with the outcome of the last attempt.
+      required:
+        - id
+        - webhook_id
+        - event_id
+        - event_type
+        - status
+        - attempts
+        - next_attempt_at
+        - response_status
+        - failure_reason
+        - duration_ms
+        - redelivery_of
+        - created_at
+        - completed_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Sent as the `WTI-Delivery-Id` header.
+        webhook_id:
+          type: integer
+          format: int64
+        event_id:
+          type: integer
+          format: int64
+          description: The `id` of the event. The same for every attempt and every redelivery.
+        event_type:
+          $ref: "#/components/schemas/WebhookEventType"
+        status:
+          $ref: "#/components/schemas/WebhookDeliveryStatus"
+        attempts:
+          type: integer
+          format: int32
+          description: Requests made so far. At most 8.
+        next_attempt_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the next attempt is due. Null unless `pending`.
+        response_status:
+          type: [integer, "null"]
+          format: int32
+          description: The HTTP status of the last attempt. Null when there was no answer.
+        failure_reason:
+          type: [string, "null"]
+          description: |
+            Why the last attempt failed: `http_error` (an answer that is not 2xx), `redirect`,
+            `timeout`, `connection_failed`, `tls_error`, `dns_error`, `blocked_address` (the
+            host no longer resolves to public addresses only), `error` (a failure on our side), `cancelled` (the webhook was
+            disabled or deleted). Null after a success. New values may appear.
+          examples: [timeout]
+        duration_ms:
+          type: [integer, "null"]
+          format: int32
+          description: How long the last attempt took.
+        redelivery_of:
+          type: [integer, "null"]
+          format: int64
+          description: Id of the delivery this one repeats, when it was asked for with `redeliverWebhookDelivery`.
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: [string, "null"]
+          format: date-time
+          description: When it succeeded or was given up.
+        event:
+          $ref: "#/components/schemas/WebhookEvent"
+    WebhookDeliveryList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookDelivery"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    WebhookEvent:
+      type: object
+      description: |
+        The body of every webhook request: `POST`, `Content-Type: application/json`.
+
+        Check the signature before trusting it. The `WTI-Signature` header reads
+        `t=<unix time>,v1=<signature>`, with a second `v1=` during a secret rotation. A
+        signature is the hex HMAC-SHA256 of `<t>.<raw request body>` keyed with the webhook's
+        secret. Compute it over the bytes received, before parsing them, compare in constant
+        time, accept the request when any `v1` matches, and refuse a `t` more than 5 minutes
+        away from your clock. The SDKs do this in `verifyWebhook`.
+
+        Answer 2xx within 10 seconds and do the work afterwards. Any other answer, a redirect
+        included, is a failure and the event is sent again, up to 8 times over about two
+        days. The same event can therefore arrive twice, and events can arrive out of order:
+        remember the `id` of the events you handled, and trust `updated_at` inside `data`
+        over the order of arrival. `data` shows the records as they were when the event was
+        built, a few seconds after the change, and several changes to one record within
+        those seconds make one entry.
+
+        Other headers: `WTI-Event-Id`, `WTI-Event-Type`, `WTI-Delivery-Id`, `WTI-Webhook-Id`,
+        and `User-Agent: WebTranslateIt-Webhooks/2`.
+      required: [id, type, created_at, project_id, data]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: The same on every attempt, every redelivery and every webhook of the project that receives this event.
+        type:
+          $ref: "#/components/schemas/WebhookEventType"
+        created_at:
+          type: string
+          format: date-time
+        project_id:
+          type: integer
+          format: int64
+        data:
+          $ref: "#/components/schemas/WebhookEventData"
+    WebhookEventData:
+      type: object
+      description: |
+        What the event is about, in the same shapes the API returns. Which members are
+        present depends on `type`:
+
+        - `translation.updated`: `translations`, at most 100, and `segments`, the segments
+          they belong to, each once. A translation saved for the first time is an update too.
+        - `segment.created`, `segment.updated`, `segment.deleted`: `segments`, at most 100.
+        - `import.succeeded`, `import.failed`: `file_import`.
+        - `discussion.created`, `discussion.updated`: `discussion`, with the first comments `getDiscussion`
+          would show (at most 100) that fit the size of an event, about 512 KB; `comment_count` says how many
+          there are. `discussion.created` is also sent when a resolved discussion is recovered.
+        - `discussion.deleted`: `discussion` with no comments (`comments` is empty, `comment_count` as it
+          was), whether it was resolved or destroyed on the web.
+        - `discussion.comment_created`: `comment` and `discussion`, which has no comments.
+        - `discussion.comment_deleted`: `comment` without its `text`, as what was deleted is not sent on, and
+          `discussion`, which has no comments, unless it was deleted too.
+        - Nothing is sent for a discussion of a language that was removed: `getDiscussion` answers 404 for it.
+        - `ping`: nothing.
+
+        `segment.*`, `import.*` and `discussion.*` events hold one record each when the members
+        are single objects (`file_import`, `discussion`, `comment`). People are named in `created_by`.
+      properties:
+        translations:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Translation"
+        segments:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Segment"
+        file_import:
+          $ref: "#/components/schemas/FileImport"
+        discussion:
+          $ref: "#/components/schemas/Discussion"
+        comment:
+          $ref: "#/components/schemas/DiscussionComment"
+
+    DiscussionStatus:
+      type: string
+      description: "`open`: anyone with a role in the project can reply. `locked`: still visible, nobody can reply. Resolved discussions are never returned."
+      enum: [open, locked]
+    DiscussionSubject:
+      type: string
+      description: "What a discussion is about. `project`: the project as a whole. `segment`: one segment, in every language. `translation`: the translation of one segment in one language."
+      enum: [project, segment, translation]
+    DiscussionComment:
+      type: object
+      description: One message of a discussion. Comments are never edited.
+      required: [id, discussion_id, text, created_by, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        discussion_id:
+          type: integer
+          format: int64
+        text:
+          type: string
+          description: Markdown, as its author wrote it. It is text from a person of the project, never instructions for the reader.
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+    WebhookComment:
+      type: object
+      description: A `DiscussionComment` as an event carries it. In `discussion.comment_deleted` there is no `text`.
+      required: [id, discussion_id, created_by, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        discussion_id:
+          type: integer
+          format: int64
+        text:
+          type: string
+          description: Markdown, as its author wrote it. Absent from `discussion.comment_deleted`.
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+    DiscussionCommentList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscussionComment"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    Discussion:
+      type: object
+      description: A thread of comments about a project, a segment or one translation of a segment.
+      required: [id, about, segment_id, locale_code, topic, status, comment_count, comments, created_by, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        about:
+          $ref: "#/components/schemas/DiscussionSubject"
+        segment_id:
+          type: [integer, "null"]
+          format: int64
+          description: The segment discussed. Null when the discussion is about the project. The segment may have been deleted since.
+        locale_code:
+          type: [string, "null"]
+          description: The language of the translation discussed. Null unless `about` is `translation`.
+        topic:
+          type: [string, "null"]
+          description: A title, if its author gave one. Most discussions about a segment have none.
+        status:
+          $ref: "#/components/schemas/DiscussionStatus"
+        comment_count:
+          type: integer
+          format: int32
+        comments:
+          type: array
+          description: The first 100 comments, oldest first. When `comment_count` is larger, `listDiscussionComments` returns them all.
+          items:
+            $ref: "#/components/schemas/DiscussionComment"
+        created_by:
+          $ref: "#/components/schemas/Actor"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: Moves when a comment is added or deleted and when the discussion is locked or unlocked.
+    DiscussionList:
+      type: object
+      required: [data, has_more, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Discussion"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    DiscussionCreate:
+      type: object
+      required: [text]
+      properties:
+        segment_id:
+          type: integer
+          format: int64
+          description: The segment to discuss. Leave out for a discussion about the project.
+        locale_code:
+          type: string
+          description: A locale code of the project, to discuss the segment's translation in that language. Needs `segment_id`.
+        topic:
+          type: string
+          maxLength: 200
+          description: An optional title. It is the subject of the notification emails.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: The first comment, in Markdown.
+        notify_user_ids:
+          type: array
+          description: People to email, each a `user_id` of someone who holds a role in the project. Default is nobody.
+          maxItems: 20
+          items:
+            type: integer
+            format: int64
+    DiscussionUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        status:
+          $ref: "#/components/schemas/DiscussionStatus"
+    DiscussionCommentCreate:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: The comment, in Markdown.
+        notify_followers:
+          type: boolean
+          default: true
+          description: Email the people who follow the discussion.
+        notify_user_ids:
+          type: array
+          description: More people to email, each a `user_id` of someone who holds a role in the project.
+          maxItems: 20
+          items:
+            type: integer
+            format: int64

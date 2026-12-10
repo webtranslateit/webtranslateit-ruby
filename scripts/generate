@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Regenerates lib/webtranslateit/sdk/generated from openapi.yaml.
+# The generated code is never edited by hand.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$root/.generator-tmp"
+out="$root/lib/webtranslateit/sdk/generated"
+version="$(sed -n "s/^ *VERSION = '\(.*\)'.*/\1/p" "$root/lib/webtranslateit/sdk/version.rb" | head -1)"
+rm -rf "$tmp" "$out"
+docker run --rm --user "$(id -u):$(id -g)" -v "$root:/w" openapitools/openapi-generator-cli:v7.28.0 generate \
+  -i /w/openapi.yaml -g ruby -o /w/.generator-tmp \
+  --library faraday \
+  --global-property=apiTests=false,modelTests=false,apiDocs=false,modelDocs=false \
+  --additional-properties=gemName=webtranslateit/sdk/generated,moduleName=WebTranslateIt::SDK::Generated,gemVersion=$version,enumUnknownDefaultCase=true,generateSourceCodeOnly=true \
+  2>&1 | tee "$root/.generator.log"
+mkdir -p "$root/lib"
+cp -R "$tmp/lib/webtranslateit" "$root/lib/"
+mkdir -p "$out/.openapi-generator"
+cp "$tmp/.openapi-generator/VERSION" "$tmp/.openapi-generator/FILES" "$out/.openapi-generator/"
+rm -rf "$tmp"
+if grep -qi "cannot be used as" "$root/.generator.log"; then
+  echo "generator renamed something: contract problem" >&2
+  exit 1
+fi

@@ -148,6 +148,20 @@ scripts/generate          # regenerate the client from openapi.yaml (needs Docke
 
 CI regenerates the client with the same pinned image and fails when the result differs.
 
+## Releasing
+
+1. Bump `VERSION` in `lib/webtranslateit/sdk/version.rb`.
+2. Run `scripts/generate`, because the generated client embeds the version.
+3. Add a `## <version>` entry to `CHANGELOG.md`.
+4. Merge to `main`.
+
+The release workflow then:
+- runs the checks again;
+- publishes the gem to rubygems.org through trusted publishing;
+- tags the version and creates a GitHub release with the changelog entry as notes.
+
+It skips any version that already has a tag. Run it by hand from the Actions tab to retry a release that failed.
+
 ## License
 
 MIT, Copyright (c) 2026 WebTranslateIt Software S.L

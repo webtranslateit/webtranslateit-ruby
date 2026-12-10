@@ -586,8 +586,88 @@ module WebTranslateIt::SDK::Generated
       return data, status_code, headers
     end
 
+    # Rename a file
+    # Gives the source file a new path. By default the file's versions in the other languages are renamed too, each from its language, as on the web (`config/en.yml` becomes `config/fr.yml` for French); send `rename_translations: false` to leave them. The content, the segments and the translations do not change, and no import starts.  The path follows the rules of `createFile`, and keeps the extension of the file, which selects its format (compared without regard to case, `.yml` and `.yaml` being the same): another extension answers 422 `invalid_parameter` with `field: path`. A path that another file of the project already has, in any language, answers 409 `duplicate_file` and nothing is renamed. While one of the file's versions is being imported, or while something else holds the file for more than a moment (a download, an export), the answer is 409 `import_in_progress` with `Retry-After`: send the request again.  With `rename_translations` (the default) every version in another language gets the name made from the new path, **overwriting a name that was set by hand**. Sending the path the file already has renames nothing in the source language, but still makes the names of the other languages again: that repairs a rename that was left half done. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param file_id [Integer] Id of the source file.
+    # @param file_update [FileUpdate] 
+    # @param [Hash] opts the optional parameters
+    # @return [SourceFile]
+    def update_file(project_id, file_id, file_update, opts = {})
+      data, _status_code, _headers = update_file_with_http_info(project_id, file_id, file_update, opts)
+      data
+    end
+
+    # Rename a file
+    # Gives the source file a new path. By default the file&#39;s versions in the other languages are renamed too, each from its language, as on the web (&#x60;config/en.yml&#x60; becomes &#x60;config/fr.yml&#x60; for French); send &#x60;rename_translations: false&#x60; to leave them. The content, the segments and the translations do not change, and no import starts.  The path follows the rules of &#x60;createFile&#x60;, and keeps the extension of the file, which selects its format (compared without regard to case, &#x60;.yml&#x60; and &#x60;.yaml&#x60; being the same): another extension answers 422 &#x60;invalid_parameter&#x60; with &#x60;field: path&#x60;. A path that another file of the project already has, in any language, answers 409 &#x60;duplicate_file&#x60; and nothing is renamed. While one of the file&#39;s versions is being imported, or while something else holds the file for more than a moment (a download, an export), the answer is 409 &#x60;import_in_progress&#x60; with &#x60;Retry-After&#x60;: send the request again.  With &#x60;rename_translations&#x60; (the default) every version in another language gets the name made from the new path, **overwriting a name that was set by hand**. Sending the path the file already has renames nothing in the source language, but still makes the names of the other languages again: that repairs a rename that was left half done. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param file_id [Integer] Id of the source file.
+    # @param file_update [FileUpdate] 
+    # @param [Hash] opts the optional parameters
+    # @return [Array<(SourceFile, Integer, Hash)>] SourceFile data, response status code and response headers
+    def update_file_with_http_info(project_id, file_id, file_update, opts = {})
+      if @api_client.config.debugging
+        @api_client.config.logger.debug 'Calling API: FilesApi.update_file ...'
+      end
+      # verify the required parameter 'project_id' is set
+      if @api_client.config.client_side_validation && project_id.nil?
+        fail ArgumentError, "Missing the required parameter 'project_id' when calling FilesApi.update_file"
+      end
+      # verify the required parameter 'file_id' is set
+      if @api_client.config.client_side_validation && file_id.nil?
+        fail ArgumentError, "Missing the required parameter 'file_id' when calling FilesApi.update_file"
+      end
+      # verify the required parameter 'file_update' is set
+      if @api_client.config.client_side_validation && file_update.nil?
+        fail ArgumentError, "Missing the required parameter 'file_update' when calling FilesApi.update_file"
+      end
+      # resource path
+      local_var_path = '/projects/{project_id}/files/{file_id}'.sub('{project_id}', CGI.escape(project_id.to_s)).sub('{file_id}', CGI.escape(file_id.to_s))
+
+      # query parameters
+      query_params = opts[:query_params] || {}
+
+      # header parameters
+      header_params = opts[:header_params] || {}
+      # HTTP header 'Accept' (if needed)
+      header_params['Accept'] = @api_client.select_header_accept(['application/json']) unless header_params['Accept']
+      # HTTP header 'Content-Type'
+      content_type = @api_client.select_header_content_type(['application/json'])
+      if !content_type.nil?
+          header_params['Content-Type'] = content_type
+      end
+
+      # form parameters
+      form_params = opts[:form_params] || {}
+
+      # http body (model)
+      post_body = opts[:debug_body] || @api_client.object_to_http_body(file_update)
+
+      # return_type
+      return_type = opts[:debug_return_type] || 'SourceFile'
+
+      # auth_names
+      auth_names = opts[:debug_auth_names] || ['bearerAuth']
+
+      new_options = opts.merge(
+        :operation => :"FilesApi.update_file",
+        :header_params => header_params,
+        :query_params => query_params,
+        :form_params => form_params,
+        :body => post_body,
+        :auth_names => auth_names,
+        :return_type => return_type
+      )
+
+      data, status_code, headers = @api_client.call_api(:PATCH, local_var_path, new_options)
+      if @api_client.config.debugging
+        @api_client.config.logger.debug "API called: FilesApi#update_file\nData: #{data.inspect}\nStatus code: #{status_code}\nHeaders: #{headers}"
+      end
+      return data, status_code, headers
+    end
+
     # Upload a file in one language
-    # Replaces the file's content in one language with the request body (the raw bytes of the file, not multipart) and starts importing it. With the source language this updates the source file; with a target language it imports translations.  Answers 202 with the import to poll. When the bytes are identical to the current content, the file is `up_to_date` and its last import did not fail, nothing is imported and the answer is 200 with an import that is already `succeeded` and has `unchanged: true`. When an import of this file (or of its source file) is still running, the answer is 409 `import_in_progress`; `error.details[0].import_id` names it. 
+    # Replaces the file's content in one language with the request body (the raw bytes of the file, not multipart) and starts importing it. With the source language this updates the source file; with a target language it imports translations.  Answers 202 with the import to poll. When the bytes are identical to the current content, the file is `up_to_date` and its last import did not fail, nothing is imported and the answer is 200 with an import that is already `succeeded` and has `unchanged: true`. When an import of this file (or of its source file) is still running, the answer is 409 `import_in_progress`; `error.details[0].import_id` names it.  Files that are translated as a whole (plain text, HTML, Textile and Markdown) can only be uploaded in the source language: for a target language the answer is 422 `target_upload_not_allowed`. 
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param file_id [Integer] Id of the source file.
     # @param locale_code [String] Code of one of the project&#39;s languages, as &#x60;listLocales&#x60; returns it, for example &#x60;fr&#x60; or &#x60;pt-BR&#x60;.
@@ -604,7 +684,7 @@ module WebTranslateIt::SDK::Generated
     end
 
     # Upload a file in one language
-    # Replaces the file&#39;s content in one language with the request body (the raw bytes of the file, not multipart) and starts importing it. With the source language this updates the source file; with a target language it imports translations.  Answers 202 with the import to poll. When the bytes are identical to the current content, the file is &#x60;up_to_date&#x60; and its last import did not fail, nothing is imported and the answer is 200 with an import that is already &#x60;succeeded&#x60; and has &#x60;unchanged: true&#x60;. When an import of this file (or of its source file) is still running, the answer is 409 &#x60;import_in_progress&#x60;; &#x60;error.details[0].import_id&#x60; names it. 
+    # Replaces the file&#39;s content in one language with the request body (the raw bytes of the file, not multipart) and starts importing it. With the source language this updates the source file; with a target language it imports translations.  Answers 202 with the import to poll. When the bytes are identical to the current content, the file is &#x60;up_to_date&#x60; and its last import did not fail, nothing is imported and the answer is 200 with an import that is already &#x60;succeeded&#x60; and has &#x60;unchanged: true&#x60;. When an import of this file (or of its source file) is still running, the answer is 409 &#x60;import_in_progress&#x60;; &#x60;error.details[0].import_id&#x60; names it.  Files that are translated as a whole (plain text, HTML, Textile and Markdown) can only be uploaded in the source language: for a target language the answer is 422 &#x60;target_upload_not_allowed&#x60;. 
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param file_id [Integer] Id of the source file.
     # @param locale_code [String] Code of one of the project&#39;s languages, as &#x60;listLocales&#x60; returns it, for example &#x60;fr&#x60; or &#x60;pt-BR&#x60;.

@@ -169,6 +169,58 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /projects/{project_id}/stats:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProjectStats
+      tags: [Projects]
+      summary: Count a project's segments by status in each language
+      description: |
+        How far each language is translated, for the whole project or for one file. One entry per
+        language, the source language first. Each entry counts segments, words and characters by
+        status. The counts are exact: they are refreshed when the project changed since they were
+        last made, so the first call after a change can take a few seconds on a large project.
+        `computed_at` says when they were made. Only one refresh runs at a time for a project: other
+        calls wait for it and then read its result. Each query is limited to 10 seconds; when one
+        takes longer, or the wait does, the answer is 503 `service_unavailable`: ask for one file with
+        `file_id`, or send the request again.
+
+        A language is completely translated when `unproofread + unverified + proofread` equals
+        the `total` of its `segments`, and completely proofread when `proofread` equals it, for a
+        `total` above zero. `wti status` decides its exit code this way and counts a language with
+        no segments as not translated, as it always has. Read tokens may call this operation.
+      parameters:
+        - name: file_id
+          in: query
+          description: Count one source file only. An id that is not a source file of this project answers 404.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: The counts, one entry per language.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectStats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /projects/{project_id}/locales:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -197,6 +249,89 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: createLocale
+      tags: [Locales]
+      summary: Add a language to a project
+      description: |
+        Adds the language with this code, a code of the list of languages of WebTranslateIt (an
+        underscore is read as a dash: `pt_BR` is `pt-BR`). The first language added to a project
+        becomes its source language. The new language gets a version of every source file, which
+        is prepared in the background.
+
+        A language the project already has answers 409 `conflict`; a code we do not know
+        answers 422 `invalid_parameter` with `field: code`. A language that was deleted does not
+        come back: a new one is added, and the deleted one stays available for recovery on the
+        web. There is no limit on the number of languages, so a plan never answers 402 here
+        except for a frozen organization.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocaleCreate"
+      responses:
+        "201":
+          description: The language was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Locale"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/locales/{locale_code}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/LocaleCode"
+    delete:
+      operationId: deleteLocale
+      tags: [Locales]
+      summary: Delete a language
+      description: |
+        Deletes the language with its versions of the files, all of them or none. Nothing is
+        erased: the language can be recovered on the web. An underscore in the code is read as a
+        dash, as `createLocale` does: `pt_BR` is `pt-BR`. The source language cannot be deleted:
+        the answer is 409 `conflict`. While a file of the language is being imported the answer is
+        409 `import_in_progress`, and the import must finish first. A language the project does
+        not have, or has already deleted, answers 404.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
         "429":
@@ -884,6 +1019,59 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
+    patch:
+      operationId: updateFile
+      tags: [Files]
+      summary: Rename a file
+      description: |
+        Gives the source file a new path. By default the file's versions in the other languages
+        are renamed too, each from its language, as on the web (`config/en.yml` becomes
+        `config/fr.yml` for French); send `rename_translations: false` to leave them. The
+        content, the segments and the translations do not change, and no import starts.
+
+        The path follows the rules of `createFile`, and keeps the extension of the file, which
+        selects its format (compared without regard to case, `.yml` and `.yaml` being the same):
+        another extension answers 422 `invalid_parameter` with `field: path`. A path that
+        another file of the project already has, in any language, answers 409 `duplicate_file`
+        and nothing is renamed. While one of the file's versions is being imported, or while
+        something else holds the file for more than a moment (a download, an export), the answer
+        is 409 `import_in_progress` with `Retry-After`: send the request again.
+
+        With `rename_translations` (the default) every version in another language gets the name
+        made from the new path, **overwriting a name that was set by hand**. Sending the path the
+        file already has renames nothing in the source language, but still makes the names of the
+        other languages again: that repairs a rename that was left half done.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileUpdate"
+      responses:
+        "200":
+          description: The file, with its new path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceFile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteFile
       tags: [Files]
@@ -1009,6 +1197,10 @@ paths:
         nothing is imported and the answer is 200 with an import that is already `succeeded` and has `unchanged: true`.
         When an import of this file (or of its source file) is still running, the answer is
         409 `import_in_progress`; `error.details[0].import_id` names it.
+
+        Files that are translated as a whole (plain text, HTML, Textile and Markdown) can only
+        be uploaded in the source language: for a target language the answer is 422
+        `target_upload_not_allowed`.
       parameters:
         - name: merge
           in: query
@@ -3103,6 +3295,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: The request took too long, or the service is busy. Nothing was changed. Retry, or ask for less.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     RateLimited:
       description: Too many requests for this token. Wait `Retry-After` seconds, then retry.
       headers:
@@ -3260,6 +3458,10 @@ components:
           examples: [wti_iw_Ab12Cd]
         owner_type:
           type: string
+          description: |
+            What the token was created for, and what it reaches. Always `project` or
+            `organization`, for a personal token too: the person a personal token acts as is
+            given by `kind: personal`, and is not an owner.
           enum: [project, organization]
         owner_id:
           type: integer
@@ -3304,6 +3506,15 @@ components:
         parent_code:
           type: [string, "null"]
           description: Code of the language this one inherits missing translations from, if any.
+    LocaleCreate:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: A language code of WebTranslateIt, for example `pt-BR`.
+          examples: [pt-BR]
     LocaleList:
       type: object
       required: [data, has_more, next_cursor]
@@ -3317,6 +3528,74 @@ components:
         next_cursor:
           type: [string, "null"]
 
+    ProjectStats:
+      type: object
+      required: [file_id, data]
+      properties:
+        file_id:
+          type: [integer, "null"]
+          format: int64
+          description: The file the counts are about, null when they are about the whole project.
+        data:
+          type: array
+          description: One entry per language, the source language first.
+          items:
+            $ref: "#/components/schemas/LocaleStats"
+    LocaleStats:
+      type: object
+      required: [locale_code, name, source, computed_at, segments, words, characters]
+      properties:
+        locale_code:
+          type: string
+          examples: [pt-BR]
+        name:
+          type: string
+          examples: [Portuguese (Brazil)]
+        source:
+          type: boolean
+          description: True for the project's source language.
+        computed_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the counts were made.
+        segments:
+          $ref: "#/components/schemas/StatsCounts"
+        words:
+          $ref: "#/components/schemas/StatsCounts"
+        characters:
+          $ref: "#/components/schemas/StatsCounts"
+    StatsCounts:
+      type: object
+      description: |
+        Counts by status, of segments, words or characters of the source text. In API v1 `total`
+        is `count_strings`, `untranslated` is `count_strings_to_translate`, `unproofread` is
+        `count_strings_to_proofread`, `unverified` is `count_strings_to_verify` and `proofread`
+        is `count_strings_done`.
+      required: [total, untranslated, unproofread, unverified, proofread, hidden, obsolete]
+      properties:
+        total:
+          type: integer
+          format: int64
+        untranslated:
+          type: integer
+          format: int64
+        unproofread:
+          type: integer
+          format: int64
+          description: Translated, and nobody has proofread it.
+        unverified:
+          type: integer
+          format: int64
+          description: "Translated, then the source text changed: the translation needs checking."
+        proofread:
+          type: integer
+          format: int64
+        hidden:
+          type: integer
+          format: int64
+        obsolete:
+          type: integer
+          format: int64
     Project:
       type: object
       required: [id, name, organization_id, source_locale_code, api_tokens_enabled, file_count, segment_count, created_at, updated_at]
@@ -3683,6 +3962,19 @@ components:
         updated_at:
           type: string
           format: date-time
+    FileUpdate:
+      type: object
+      required: [path]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The new path of the source file, for example `config/locales/app.yml`. The rules of `createFile` apply.
+        rename_translations:
+          type: boolean
+          default: true
+          description: Also rename the file's versions in the other languages, each from its language.
     FileList:
       type: object
       required: [data, has_more, next_cursor]

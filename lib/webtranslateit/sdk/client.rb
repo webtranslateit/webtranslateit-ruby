@@ -15,6 +15,8 @@ module WebTranslateIt
     # already configured with the token, retries and typed errors; on top of that sit
     # #paginate, #wait_for_import, #push and #sync.
     class Client
+      include Operations
+
       DEFAULT_BASE_URL = 'https://webtranslateit.com/api/v2'
       PUSH_OPTIONS = %i[merge keep_missing minor_changes if_match].freeze
 
@@ -27,18 +29,27 @@ module WebTranslateIt
       # max_retry_wait: longest wait the server may ask for (Retry-After); asking more raises instead.
       # sleeper:     anything with #call(seconds); clock: anything with #call returning seconds
       #              (monotonic). Replace both to make tests instant.
+      # logger:      a Logger. With debug: true every request (line, headers, status, timing) is
+      #              logged at debug level, Authorization redacted; without a logger, to $stderr.
+      # on_retry:    ->(attempt:, wait:, error:) {}, called before each retry sleep.
+      # user_agent:  suffix appended to the SDK's User-Agent, for example "wti/4.0.0".
+      # proxy:       proxy URL (or Faraday proxy hash). Without it, http_proxy/https_proxy/no_proxy
+      #              of the environment apply.
       def initialize(token:, base_url: DEFAULT_BASE_URL, timeout: 60, max_retries: 4, max_retry_wait: 60,
-                     sleeper: Kernel.method(:sleep), clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+                     sleeper: Kernel.method(:sleep), clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
+                     logger: nil, debug: false, on_retry: nil, user_agent: nil, proxy: nil)
         raise ArgumentError, 'token is required' if token.to_s.empty?
         raise ArgumentError, 'max_retries must be an integer >= 0' unless max_retries.is_a?(Integer) && max_retries >= 0
 
         @sleeper = sleeper
         @clock = clock
         @max_retry_wait = max_retry_wait
+        @on_retry = on_retry
         @base_url = base_url
-        @config = build_config(token, base_url, timeout)
-        @transport = Transport.new(@config, max_retries: max_retries, sleeper: sleeper, max_retry_wait: max_retry_wait)
-        @transport.user_agent = "webtranslateit-ruby/#{VERSION}"
+        @config = build_config(token, base_url, timeout, proxy)
+        @transport = Transport.new(@config, max_retries: max_retries, sleeper: sleeper, max_retry_wait: max_retry_wait,
+                                            on_retry: on_retry, logger: (logger || Logger.new($stderr) if debug))
+        @transport.user_agent = ["webtranslateit-ruby/#{VERSION}", user_agent].compact.join(' ')
       end
 
       # Never shows the token.
@@ -168,10 +179,11 @@ module WebTranslateIt
         raise ArgumentError, "invalid base_url: #{base_url.inspect}"
       end
 
-      def build_config(token, base_url, timeout)
+      def build_config(token, base_url, timeout, proxy)
         uri = parse_base_url(base_url)
         Generated::Configuration.new.tap do |config|
           config.access_token = token
+          config.proxy = proxy
           config.scheme = uri.scheme
           config.host = uri.port == uri.default_port ? uri.host : "#{uri.host}:#{uri.port}"
           config.base_path = uri.path

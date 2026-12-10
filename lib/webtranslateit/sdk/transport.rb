@@ -4,6 +4,37 @@ require 'securerandom'
 
 module WebTranslateIt
   module SDK
+    # Faraday middleware for debug: logs each request line, status and timing, with headers.
+    # The Authorization header is never written.
+    class RequestLogger < Faraday::Middleware
+      REDACTED = %w[authorization proxy-authorization].freeze
+
+      def initialize(app, logger)
+        super(app)
+        @logger = logger
+      end
+
+      def call(env)
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        @logger.debug("--> #{env.method.to_s.upcase} #{env.url}#{lines(env.request_headers)}")
+        @app.call(env).on_complete do |res|
+          @logger.debug("<-- #{res.status} #{env.method.to_s.upcase} #{env.url} (#{elapsed(started)} ms)" \
+                        "#{lines(res.response_headers)}")
+        end
+      rescue Faraday::Error => e
+        @logger.debug("<-- #{e.class}: #{e.message} (#{elapsed(started)} ms)")
+        raise
+      end
+
+      private
+
+      def elapsed(started) = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+
+      def lines(headers)
+        headers.map { |k, v| "\n    #{k}: #{REDACTED.include?(k.to_s.downcase) ? '[REDACTED]' : v}" }.join
+      end
+    end
+
     # The generated ApiClient plus what the generator does not do: typed errors, retries with
     # backoff, and Idempotency-Key on POST. Generated operations go through #call_api; raw
     # byte endpoints go through #request, so both share the same rules.
@@ -15,11 +46,13 @@ module WebTranslateIt
 
       attr_reader :max_retry_wait
 
-      def initialize(config, max_retries:, sleeper:, max_retry_wait: 60)
+      def initialize(config, max_retries:, sleeper:, max_retry_wait: 60, on_retry: nil, logger: nil)
         super(config)
         @max_retries = max_retries
         @sleeper = sleeper
         @max_retry_wait = max_retry_wait
+        @on_retry = on_retry
+        @logger = logger
       end
 
       # Never shows the token or the configuration.
@@ -94,7 +127,16 @@ module WebTranslateIt
           delay = retry_delay(error, attempt, idempotent)
           raise error unless delay
 
+          @on_retry&.call(attempt: attempt, wait: delay, error: error)
           @sleeper.call(delay)
+        end
+      end
+
+      # The generated connection, plus the request logger when debugging.
+      def build_connection
+        super do |conn|
+          conn.use RequestLogger, @logger if @logger
+          yield conn if block_given?
         end
       end
 

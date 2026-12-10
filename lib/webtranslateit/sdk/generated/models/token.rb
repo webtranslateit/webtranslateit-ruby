@@ -28,6 +28,7 @@ module WebTranslateIt::SDK::Generated
     # The first characters of the token, for display. Never the secret.
     attr_accessor :prefix
 
+    # What the token was created for, and what it reaches. Always `project` or `organization`, for a personal token too: the person a personal token acts as is given by `kind: personal`, and is not an owner. 
     attr_accessor :owner_type
 
     # Id of the project or organization the token belongs to.

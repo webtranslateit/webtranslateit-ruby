@@ -80,6 +80,72 @@ module WebTranslateIt::SDK::Generated
       return data, status_code, headers
     end
 
+    # Count a project's segments by status in each language
+    # How far each language is translated, for the whole project or for one file. One entry per language, the source language first. Each entry counts segments, words and characters by status. The counts are exact: they are refreshed when the project changed since they were last made, so the first call after a change can take a few seconds on a large project. `computed_at` says when they were made. Only one refresh runs at a time for a project: other calls wait for it and then read its result. Each query is limited to 10 seconds; when one takes longer, or the wait does, the answer is 503 `service_unavailable`: ask for one file with `file_id`, or send the request again.  A language is completely translated when `unproofread + unverified + proofread` equals the `total` of its `segments`, and completely proofread when `proofread` equals it, for a `total` above zero. `wti status` decides its exit code this way and counts a language with no segments as not translated, as it always has. Read tokens may call this operation. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param [Hash] opts the optional parameters
+    # @option opts [Integer] :file_id Count one source file only. An id that is not a source file of this project answers 404.
+    # @return [ProjectStats]
+    def get_project_stats(project_id, opts = {})
+      data, _status_code, _headers = get_project_stats_with_http_info(project_id, opts)
+      data
+    end
+
+    # Count a project&#39;s segments by status in each language
+    # How far each language is translated, for the whole project or for one file. One entry per language, the source language first. Each entry counts segments, words and characters by status. The counts are exact: they are refreshed when the project changed since they were last made, so the first call after a change can take a few seconds on a large project. &#x60;computed_at&#x60; says when they were made. Only one refresh runs at a time for a project: other calls wait for it and then read its result. Each query is limited to 10 seconds; when one takes longer, or the wait does, the answer is 503 &#x60;service_unavailable&#x60;: ask for one file with &#x60;file_id&#x60;, or send the request again.  A language is completely translated when &#x60;unproofread + unverified + proofread&#x60; equals the &#x60;total&#x60; of its &#x60;segments&#x60;, and completely proofread when &#x60;proofread&#x60; equals it, for a &#x60;total&#x60; above zero. &#x60;wti status&#x60; decides its exit code this way and counts a language with no segments as not translated, as it always has. Read tokens may call this operation. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param [Hash] opts the optional parameters
+    # @option opts [Integer] :file_id Count one source file only. An id that is not a source file of this project answers 404.
+    # @return [Array<(ProjectStats, Integer, Hash)>] ProjectStats data, response status code and response headers
+    def get_project_stats_with_http_info(project_id, opts = {})
+      if @api_client.config.debugging
+        @api_client.config.logger.debug 'Calling API: ProjectsApi.get_project_stats ...'
+      end
+      # verify the required parameter 'project_id' is set
+      if @api_client.config.client_side_validation && project_id.nil?
+        fail ArgumentError, "Missing the required parameter 'project_id' when calling ProjectsApi.get_project_stats"
+      end
+      # resource path
+      local_var_path = '/projects/{project_id}/stats'.sub('{project_id}', CGI.escape(project_id.to_s))
+
+      # query parameters
+      query_params = opts[:query_params] || {}
+      query_params[:'file_id'] = opts[:'file_id'] if !opts[:'file_id'].nil?
+
+      # header parameters
+      header_params = opts[:header_params] || {}
+      # HTTP header 'Accept' (if needed)
+      header_params['Accept'] = @api_client.select_header_accept(['application/json']) unless header_params['Accept']
+
+      # form parameters
+      form_params = opts[:form_params] || {}
+
+      # http body (model)
+      post_body = opts[:debug_body]
+
+      # return_type
+      return_type = opts[:debug_return_type] || 'ProjectStats'
+
+      # auth_names
+      auth_names = opts[:debug_auth_names] || ['bearerAuth']
+
+      new_options = opts.merge(
+        :operation => :"ProjectsApi.get_project_stats",
+        :header_params => header_params,
+        :query_params => query_params,
+        :form_params => form_params,
+        :body => post_body,
+        :auth_names => auth_names,
+        :return_type => return_type
+      )
+
+      data, status_code, headers = @api_client.call_api(:GET, local_var_path, new_options)
+      if @api_client.config.debugging
+        @api_client.config.logger.debug "API called: ProjectsApi#get_project_stats\nData: #{data.inspect}\nStatus code: #{status_code}\nHeaders: #{headers}"
+      end
+      return data, status_code, headers
+    end
+
     # List the projects this token can reach
     # One project for a project token; every live project of the organization for an organization token. Projects that have not enabled API tokens are listed with `api_tokens_enabled: false` and answer 403 `api_tokens_not_enabled` elsewhere. Works even when the organization is frozen. 
     # @param [Hash] opts the optional parameters

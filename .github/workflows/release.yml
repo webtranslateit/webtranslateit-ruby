@@ -72,6 +72,10 @@ jobs:
       - name: Configure RubyGems credentials
         if: steps.version.outputs.release == 'true'
         uses: rubygems/configure-rubygems-credentials@v2.2.0
+        with:
+          # The RubyGems.org account (immutable ID) that owns the gem. Only
+          # read when trusted publishing creates the gem; ignored afterwards.
+          owner: "3207"
 
       - name: Publish to rubygems.org
         if: steps.version.outputs.release == 'true'

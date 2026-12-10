@@ -51,6 +51,7 @@ lib/webtranslateit/sdk/generated/models/file_list.rb
 lib/webtranslateit/sdk/generated/models/file_locale.rb
 lib/webtranslateit/sdk/generated/models/file_locale_list.rb
 lib/webtranslateit/sdk/generated/models/file_manifest.rb
+lib/webtranslateit/sdk/generated/models/file_update.rb
 lib/webtranslateit/sdk/generated/models/file_upload_result.rb
 lib/webtranslateit/sdk/generated/models/glossary.rb
 lib/webtranslateit/sdk/generated/models/import_issue.rb
@@ -62,7 +63,9 @@ lib/webtranslateit/sdk/generated/models/invitation_create.rb
 lib/webtranslateit/sdk/generated/models/invitation_list.rb
 lib/webtranslateit/sdk/generated/models/invitation_status.rb
 lib/webtranslateit/sdk/generated/models/locale.rb
+lib/webtranslateit/sdk/generated/models/locale_create.rb
 lib/webtranslateit/sdk/generated/models/locale_list.rb
+lib/webtranslateit/sdk/generated/models/locale_stats.rb
 lib/webtranslateit/sdk/generated/models/member_role.rb
 lib/webtranslateit/sdk/generated/models/organization_member.rb
 lib/webtranslateit/sdk/generated/models/organization_member_list.rb
@@ -74,6 +77,7 @@ lib/webtranslateit/sdk/generated/models/project_member_list.rb
 lib/webtranslateit/sdk/generated/models/project_member_write.rb
 lib/webtranslateit/sdk/generated/models/project_role.rb
 lib/webtranslateit/sdk/generated/models/project_role_input.rb
+lib/webtranslateit/sdk/generated/models/project_stats.rb
 lib/webtranslateit/sdk/generated/models/segment.rb
 lib/webtranslateit/sdk/generated/models/segment_batch_request.rb
 lib/webtranslateit/sdk/generated/models/segment_batch_response.rb
@@ -83,6 +87,7 @@ lib/webtranslateit/sdk/generated/models/segment_list.rb
 lib/webtranslateit/sdk/generated/models/segment_status.rb
 lib/webtranslateit/sdk/generated/models/segment_update.rb
 lib/webtranslateit/sdk/generated/models/source_file.rb
+lib/webtranslateit/sdk/generated/models/stats_counts.rb
 lib/webtranslateit/sdk/generated/models/team.rb
 lib/webtranslateit/sdk/generated/models/team_list.rb
 lib/webtranslateit/sdk/generated/models/team_member.rb

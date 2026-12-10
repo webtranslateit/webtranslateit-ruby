@@ -19,6 +19,169 @@ module WebTranslateIt::SDK::Generated
     def initialize(api_client = ApiClient.default)
       @api_client = api_client
     end
+    # Add a language to a project
+    # Adds the language with this code, a code of the list of languages of WebTranslateIt (an underscore is read as a dash: `pt_BR` is `pt-BR`). The first language added to a project becomes its source language. The new language gets a version of every source file, which is prepared in the background.  A language the project already has answers 409 `conflict`; a code we do not know answers 422 `invalid_parameter` with `field: code`. A language that was deleted does not come back: a new one is added, and the deleted one stays available for recovery on the web. There is no limit on the number of languages, so a plan never answers 402 here except for a frozen organization. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param locale_create [LocaleCreate] 
+    # @param [Hash] opts the optional parameters
+    # @option opts [String] :idempotency_key A unique value (a UUID is fine) that makes a retry of this request safe. Once the request has succeeded, sending it again with the same key within 24 hours returns the first answer, with an &#x60;Idempotency-Replayed&#x60; header, and does nothing. A different request with that key answers 422 &#x60;idempotency_key_reused&#x60;. A request refused with a 4xx error can be sent again with its key.
+    # @return [Locale]
+    def create_locale(project_id, locale_create, opts = {})
+      data, _status_code, _headers = create_locale_with_http_info(project_id, locale_create, opts)
+      data
+    end
+
+    # Add a language to a project
+    # Adds the language with this code, a code of the list of languages of WebTranslateIt (an underscore is read as a dash: &#x60;pt_BR&#x60; is &#x60;pt-BR&#x60;). The first language added to a project becomes its source language. The new language gets a version of every source file, which is prepared in the background.  A language the project already has answers 409 &#x60;conflict&#x60;; a code we do not know answers 422 &#x60;invalid_parameter&#x60; with &#x60;field: code&#x60;. A language that was deleted does not come back: a new one is added, and the deleted one stays available for recovery on the web. There is no limit on the number of languages, so a plan never answers 402 here except for a frozen organization. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param locale_create [LocaleCreate] 
+    # @param [Hash] opts the optional parameters
+    # @option opts [String] :idempotency_key A unique value (a UUID is fine) that makes a retry of this request safe. Once the request has succeeded, sending it again with the same key within 24 hours returns the first answer, with an &#x60;Idempotency-Replayed&#x60; header, and does nothing. A different request with that key answers 422 &#x60;idempotency_key_reused&#x60;. A request refused with a 4xx error can be sent again with its key.
+    # @return [Array<(Locale, Integer, Hash)>] Locale data, response status code and response headers
+    def create_locale_with_http_info(project_id, locale_create, opts = {})
+      if @api_client.config.debugging
+        @api_client.config.logger.debug 'Calling API: LocalesApi.create_locale ...'
+      end
+      # verify the required parameter 'project_id' is set
+      if @api_client.config.client_side_validation && project_id.nil?
+        fail ArgumentError, "Missing the required parameter 'project_id' when calling LocalesApi.create_locale"
+      end
+      # verify the required parameter 'locale_create' is set
+      if @api_client.config.client_side_validation && locale_create.nil?
+        fail ArgumentError, "Missing the required parameter 'locale_create' when calling LocalesApi.create_locale"
+      end
+      if @api_client.config.client_side_validation && !opts[:'idempotency_key'].nil? && opts[:'idempotency_key'].to_s.length > 255
+        fail ArgumentError, 'invalid value for "opts[:"idempotency_key"]" when calling LocalesApi.create_locale, the character length must be smaller than or equal to 255.'
+      end
+
+      if @api_client.config.client_side_validation && !opts[:'idempotency_key'].nil? && opts[:'idempotency_key'].to_s.length < 1
+        fail ArgumentError, 'invalid value for "opts[:"idempotency_key"]" when calling LocalesApi.create_locale, the character length must be greater than or equal to 1.'
+      end
+
+      # resource path
+      local_var_path = '/projects/{project_id}/locales'.sub('{project_id}', CGI.escape(project_id.to_s))
+
+      # query parameters
+      query_params = opts[:query_params] || {}
+
+      # header parameters
+      header_params = opts[:header_params] || {}
+      # HTTP header 'Accept' (if needed)
+      header_params['Accept'] = @api_client.select_header_accept(['application/json']) unless header_params['Accept']
+      # HTTP header 'Content-Type'
+      content_type = @api_client.select_header_content_type(['application/json'])
+      if !content_type.nil?
+          header_params['Content-Type'] = content_type
+      end
+      header_params[:'Idempotency-Key'] = opts[:'idempotency_key'] if !opts[:'idempotency_key'].nil?
+
+      # form parameters
+      form_params = opts[:form_params] || {}
+
+      # http body (model)
+      post_body = opts[:debug_body] || @api_client.object_to_http_body(locale_create)
+
+      # return_type
+      return_type = opts[:debug_return_type] || 'Locale'
+
+      # auth_names
+      auth_names = opts[:debug_auth_names] || ['bearerAuth']
+
+      new_options = opts.merge(
+        :operation => :"LocalesApi.create_locale",
+        :header_params => header_params,
+        :query_params => query_params,
+        :form_params => form_params,
+        :body => post_body,
+        :auth_names => auth_names,
+        :return_type => return_type
+      )
+
+      data, status_code, headers = @api_client.call_api(:POST, local_var_path, new_options)
+      if @api_client.config.debugging
+        @api_client.config.logger.debug "API called: LocalesApi#create_locale\nData: #{data.inspect}\nStatus code: #{status_code}\nHeaders: #{headers}"
+      end
+      return data, status_code, headers
+    end
+
+    # Delete a language
+    # Deletes the language with its versions of the files, all of them or none. Nothing is erased: the language can be recovered on the web. An underscore in the code is read as a dash, as `createLocale` does: `pt_BR` is `pt-BR`. The source language cannot be deleted: the answer is 409 `conflict`. While a file of the language is being imported the answer is 409 `import_in_progress`, and the import must finish first. A language the project does not have, or has already deleted, answers 404. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param locale_code [String] Code of one of the project&#39;s languages, as &#x60;listLocales&#x60; returns it, for example &#x60;fr&#x60; or &#x60;pt-BR&#x60;.
+    # @param [Hash] opts the optional parameters
+    # @return [nil]
+    def delete_locale(project_id, locale_code, opts = {})
+      delete_locale_with_http_info(project_id, locale_code, opts)
+      nil
+    end
+
+    # Delete a language
+    # Deletes the language with its versions of the files, all of them or none. Nothing is erased: the language can be recovered on the web. An underscore in the code is read as a dash, as &#x60;createLocale&#x60; does: &#x60;pt_BR&#x60; is &#x60;pt-BR&#x60;. The source language cannot be deleted: the answer is 409 &#x60;conflict&#x60;. While a file of the language is being imported the answer is 409 &#x60;import_in_progress&#x60;, and the import must finish first. A language the project does not have, or has already deleted, answers 404. 
+    # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
+    # @param locale_code [String] Code of one of the project&#39;s languages, as &#x60;listLocales&#x60; returns it, for example &#x60;fr&#x60; or &#x60;pt-BR&#x60;.
+    # @param [Hash] opts the optional parameters
+    # @return [Array<(nil, Integer, Hash)>] nil, response status code and response headers
+    def delete_locale_with_http_info(project_id, locale_code, opts = {})
+      if @api_client.config.debugging
+        @api_client.config.logger.debug 'Calling API: LocalesApi.delete_locale ...'
+      end
+      # verify the required parameter 'project_id' is set
+      if @api_client.config.client_side_validation && project_id.nil?
+        fail ArgumentError, "Missing the required parameter 'project_id' when calling LocalesApi.delete_locale"
+      end
+      # verify the required parameter 'locale_code' is set
+      if @api_client.config.client_side_validation && locale_code.nil?
+        fail ArgumentError, "Missing the required parameter 'locale_code' when calling LocalesApi.delete_locale"
+      end
+      if @api_client.config.client_side_validation && locale_code.to_s.length > 64
+        fail ArgumentError, 'invalid value for "locale_code" when calling LocalesApi.delete_locale, the character length must be smaller than or equal to 64.'
+      end
+
+      pattern = Regexp.new(/^[A-Za-z0-9_-]+$/)
+      if @api_client.config.client_side_validation && locale_code !~ pattern
+        fail ArgumentError, "invalid value for 'locale_code' when calling LocalesApi.delete_locale, must conform to the pattern #{pattern}."
+      end
+
+      # resource path
+      local_var_path = '/projects/{project_id}/locales/{locale_code}'.sub('{project_id}', CGI.escape(project_id.to_s)).sub('{locale_code}', CGI.escape(locale_code.to_s))
+
+      # query parameters
+      query_params = opts[:query_params] || {}
+
+      # header parameters
+      header_params = opts[:header_params] || {}
+      # HTTP header 'Accept' (if needed)
+      header_params['Accept'] = @api_client.select_header_accept(['application/json']) unless header_params['Accept']
+
+      # form parameters
+      form_params = opts[:form_params] || {}
+
+      # http body (model)
+      post_body = opts[:debug_body]
+
+      # return_type
+      return_type = opts[:debug_return_type]
+
+      # auth_names
+      auth_names = opts[:debug_auth_names] || ['bearerAuth']
+
+      new_options = opts.merge(
+        :operation => :"LocalesApi.delete_locale",
+        :header_params => header_params,
+        :query_params => query_params,
+        :form_params => form_params,
+        :body => post_body,
+        :auth_names => auth_names,
+        :return_type => return_type
+      )
+
+      data, status_code, headers = @api_client.call_api(:DELETE, local_var_path, new_options)
+      if @api_client.config.debugging
+        @api_client.config.logger.debug "API called: LocalesApi#delete_locale\nData: #{data.inspect}\nStatus code: #{status_code}\nHeaders: #{headers}"
+      end
+      return data, status_code, headers
+    end
+
     # List a project's languages
     # The source language first, then the target languages by code. Not paged beyond one request in practice, but uses the common list shape.
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.

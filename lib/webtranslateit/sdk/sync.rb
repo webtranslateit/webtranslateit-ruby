@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'digest'
-require 'uri'
 require 'fileutils'
 require 'tempfile'
 
@@ -20,8 +19,6 @@ module WebTranslateIt
 
     # Downloads the files of a project that changed. Built by Client#sync.
     class Syncer
-      MAX_NOT_READY_RETRIES = 5
-
       def initialize(client, project_id, directory, locales:, concurrency:, &on_event)
         @client = client
         @project_id = project_id
@@ -108,31 +105,16 @@ module WebTranslateIt
       end
 
       def download(item, path, local_md5)
-        response = fetch(item, local_md5)
-        return entry(item, :skipped, 'file_not_ready: the server is still importing it') unless response
-        return entry(item, :unchanged, 'not modified (304)') if response.status == 304
+        result = @client.download(@project_id, item.file_id, item.locale_code, etag: local_md5)
+        return entry(item, :unchanged, 'not modified (304)') if result.not_modified?
 
-        write_atomically(path, response.body)
+        write_atomically(path, result.body)
         entry(item, :downloaded)
-      end
+      rescue ConflictError => e
+        # Still importing after the retries (a wait above max_retry_wait is a failure instead).
+        raise unless e.code == 'file_not_ready' && (e.retry_after || 0) <= @client.max_retry_wait
 
-      # Returns nil when the file is still not ready after the retries.
-      def fetch(item, local_md5)
-        headers = { 'Accept' => 'application/octet-stream' }
-        headers['If-None-Match'] = %("#{local_md5}") if local_md5
-        locale = URI.encode_www_form_component(item.locale_code)
-        url = "/projects/#{@project_id}/files/#{item.file_id}/locales/#{locale}/content"
-        tries = 0
-        begin
-          @client.transport.request(:get, url, headers: headers, accept: [304])
-        rescue ConflictError => e
-          raise unless e.code == 'file_not_ready'
-          raise if (e.retry_after || 0) > @client.max_retry_wait
-          return nil if (tries += 1) > MAX_NOT_READY_RETRIES
-
-          @client.sleeper.call(e.retry_after || 1)
-          retry
-        end
+        entry(item, :skipped, 'file_not_ready: the server is still importing it')
       end
 
       def write_atomically(path, bytes)

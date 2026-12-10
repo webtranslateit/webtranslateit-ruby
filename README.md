@@ -12,7 +12,7 @@ from it and never edited by hand.
 ## Install
 
 ```ruby
-gem 'webtranslateit-sdk', '0.1.0.alpha.0'
+gem 'webtranslateit-sdk', '0.2.0'
 ```
 
 Ruby 3.3 or newer. Runtime dependencies: `faraday` (pure Ruby, no libcurl) plus `faraday-multipart`
@@ -56,6 +56,15 @@ plain http only for localhost, no credentials or query), `timeout:` (seconds, de
 the SDK will sleep, default 60 s; a longer request raises the typed error instead), `sleeper:`
 and `clock:` (callables; replace them in tests). `inspect` never shows the token.
 
+- `logger:` (a `Logger`) and `debug: true` log every request line, status and timing at debug
+  level, with request and response headers; `Authorization` is redacted and the token never
+  logged. `debug: true` without a logger writes to `$stderr`.
+- `on_retry: ->(attempt:, wait:, error:) { ... }` is called before each retry sleep (a
+  429 or 5xx retry, or a `file_not_ready` wait in `download`).
+- `user_agent: 'wti/4.0.0'` is appended to `webtranslateit-ruby/<version>`.
+- `proxy: 'http://host:3128'`. Without it the `http_proxy`, `https_proxy` and `no_proxy`
+  environment variables apply (Faraday's Net::HTTP adapter reads them).
+
 ### Pagination
 
 ```ruby
@@ -76,6 +85,20 @@ Path parameters and filters are keywords. Without a block you get an `Enumerator
   of **bytes** (a String is never taken for a path). Returns a `PushResult` (`status` is
   `:unchanged`, `:imported` or `:queued`, plus `import`). A running import
   (409 `import_in_progress`) is waited for, then the upload is tried once more.
+  With `wait: false` a 202 returns `:queued`; `result.import.id` is the import to poll.
+- `import_status(project_id, import_id)` is one `getImport`. `wait_for_imports(project_id,
+  import_ids, interval: 1.0, timeout: 300) { |import| ... }` polls several imports round-robin,
+  at most 2 requests per second, yields each import when it succeeded or failed (a failure is not
+  raised) and returns them in finishing order. `WaitTimeoutError` names the pending ones.
+- `download(project_id, file_id, locale_code, etag: nil)` downloads one file in one language and
+  returns a `DownloadResult`: `status` (`:downloaded`, or `:not_modified` when `etag:` still
+  matches; a bare MD5 is quoted for you), `body` (bytes, nil when not modified), `etag` and
+  `checksum`. A 409 `file_not_ready` is waited for (5 retries, never above `max_retry_wait`), then
+  raised as `ConflictError`.
+- `create_file(project_id, path, body, wait: true, timeout: 300, interval: 1.0)` adds a source
+  file from raw bytes (`Pathname`, IO or String, as `push`) and waits for its import (raises
+  `ImportFailedError` on failure). Returns a `CreateFileResult` with `file` and `import`; an
+  existing path is a `ConflictError` (`duplicate_file`).
 - `push_many(project_id, uploads, **options) { |result| ... }` pushes `{file_id:, locale_code:,
   source:}` hashes in order, yields one `PushResult` per file and keeps going after a failure
   (that file's result has `status: :failed` and `error`). Authentication errors are raised.

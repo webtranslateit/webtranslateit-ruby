@@ -11,5 +11,5 @@ Generator version: 7.28.0
 =end
 
 module WebTranslateIt::SDK::Generated
-  VERSION = '0.1.0.alpha.0'
+  VERSION = '0.2.0'
 end

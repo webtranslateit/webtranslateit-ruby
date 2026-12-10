@@ -1,0 +1,99 @@
+name: Release
+
+# Publishing is triggered by the version changing on main. The gemspec also
+# changes for dependency bumps, so the job only releases when the version has
+# no tag yet.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lib/webtranslateit/sdk/version.rb"
+      - "webtranslateit-sdk.gemspec"
+  # A release that failed on something unrelated should not need a fake
+  # version bump to retry.
+  workflow_dispatch:
+
+permissions:
+  contents: write # create the tag and the GitHub release
+  id-token: write # RubyGems trusted publishing (OIDC), no long-lived API key
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags, to tell whether this version already shipped
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+
+      - name: Read the version being released
+        id: version
+        run: |
+          version=$(ruby -e 'print Gem::Specification.load("webtranslateit-sdk.gemspec").version')
+          echo "value=${version}" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
+            echo "Tag ${version} already exists, nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The notes are the CHANGELOG.md entry, so the release page and the
+      # changelog cannot drift apart. Fails before anything is published if
+      # the entry is missing.
+      - name: Extract release notes from CHANGELOG.md
+        if: steps.version.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          ruby -e '
+            version = ENV.fetch("VERSION")
+            section = File.read("CHANGELOG.md")[/^## #{Regexp.escape(version)}(?![\w.]).*?(?=\n## |\z)/m]
+            abort "No \"## #{version}\" entry in CHANGELOG.md" unless section
+            File.write("release_notes.md", section.lines.drop(1).join.strip + "\n")
+          '
+
+      # The checks run again here rather than trusting the pull request's run,
+      # because what ships is this commit, not the one that was reviewed:
+      # rubocop, every file loaded with warnings as errors, and the tests.
+      - name: Run checks
+        if: steps.version.outputs.release == 'true'
+        run: bundle exec rake
+
+      - name: Configure RubyGems credentials
+        if: steps.version.outputs.release == 'true'
+        uses: rubygems/configure-rubygems-credentials@v2.2.0
+
+      - name: Publish to rubygems.org
+        if: steps.version.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          # Lets a retry get past this step when the push worked but the
+          # release step after it failed.
+          if curl -sf "https://rubygems.org/api/v2/rubygems/webtranslateit-sdk/versions/${VERSION}.json" >/dev/null; then
+            echo "webtranslateit-sdk ${VERSION} is already on rubygems.org, skipping push."
+          else
+            gem build webtranslateit-sdk.gemspec
+            gem push "webtranslateit-sdk-${VERSION}.gem"
+          fi
+
+      - name: Tag the release and write its notes
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          gh release create "${VERSION}" \
+            --target "${GITHUB_SHA}" \
+            --title "${VERSION}" \
+            --notes-file release_notes.md

@@ -38,13 +38,24 @@ module WebTranslateIt
     # A file path from the server that would be written outside the target directory.
     class UnsafePathError < Error; end
 
-    # wait_for_import ran out of time.
+    # A wait for an import or an archive ran out of time.
     class WaitTimeoutError < Error
-      attr_reader :import
+      attr_reader :import, :archive
 
-      def initialize(message, import: nil)
+      def initialize(message, import: nil, archive: nil)
         super(message)
         @import = import
+        @archive = archive
+      end
+    end
+
+    # The server could not build an archive of files.
+    class ArchiveFailedError < Error
+      attr_reader :archive
+
+      def initialize(archive)
+        @archive = archive
+        super(archive.error&.message || "archive #{archive.id} failed")
       end
     end
 

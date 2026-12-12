@@ -270,14 +270,14 @@ module WebTranslateIt::SDK::Generated
     end
 
     # List translations in one language
-    # Every segment of the project in one language, including those with no translation yet. With `order=updated_at` or `updated_since`, only those that have one. Use both to fetch what changed since the last sync.
+    # Every segment of the project in one language, including those with no translation yet. With `order=updated_at` or `updated_since`, only those that have one. Use both to fetch what changed since the last sync.  Deletions are not listed here. A deleted segment takes its translations with it: to learn which segments were deleted, use `listSegments` with `include_deleted=true`. A language that is no longer in `listLocales` takes its translations and its discussions with it. 
     # @param locale [String] A locale code of the project.
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param [Hash] opts the optional parameters
     # @option opts [Integer] :limit Items per page. (default to 100)
     # @option opts [String] :cursor The &#x60;next_cursor&#x60; of the previous page. Opaque; valid only with the same filters and order.
     # @option opts [String] :order Sort key, ascending. &#x60;updated_at&#x60; pages in order of last change, oldest first. (default to 'id')
-    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. Deletions are not listed, except for segments and discussions with &#x60;include_deleted&#x60;.
     # @option opts [Integer] :file_id Only translations of segments of this source file.
     # @option opts [TranslationStatus] :status Only translations in this state.
     # @return [TranslationList]
@@ -287,14 +287,14 @@ module WebTranslateIt::SDK::Generated
     end
 
     # List translations in one language
-    # Every segment of the project in one language, including those with no translation yet. With &#x60;order&#x3D;updated_at&#x60; or &#x60;updated_since&#x60;, only those that have one. Use both to fetch what changed since the last sync.
+    # Every segment of the project in one language, including those with no translation yet. With &#x60;order&#x3D;updated_at&#x60; or &#x60;updated_since&#x60;, only those that have one. Use both to fetch what changed since the last sync.  Deletions are not listed here. A deleted segment takes its translations with it: to learn which segments were deleted, use &#x60;listSegments&#x60; with &#x60;include_deleted&#x3D;true&#x60;. A language that is no longer in &#x60;listLocales&#x60; takes its translations and its discussions with it. 
     # @param locale [String] A locale code of the project.
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param [Hash] opts the optional parameters
     # @option opts [Integer] :limit Items per page. (default to 100)
     # @option opts [String] :cursor The &#x60;next_cursor&#x60; of the previous page. Opaque; valid only with the same filters and order.
     # @option opts [String] :order Sort key, ascending. &#x60;updated_at&#x60; pages in order of last change, oldest first. (default to 'id')
-    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. Deletions are not listed, except for segments and discussions with &#x60;include_deleted&#x60;.
     # @option opts [Integer] :file_id Only translations of segments of this source file.
     # @option opts [TranslationStatus] :status Only translations in this state.
     # @return [Array<(TranslationList, Integer, Hash)>] TranslationList data, response status code and response headers

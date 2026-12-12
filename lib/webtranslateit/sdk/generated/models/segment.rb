@@ -40,7 +40,11 @@ module WebTranslateIt::SDK::Generated
 
     attr_accessor :created_at
 
+    # Moves when the segment is deleted, and when it is restored.
     attr_accessor :updated_at
+
+    # Null for a live segment. Set only in a list with `include_deleted=true`, where it marks a deleted segment, shown as it was. Not part of the `ETag`.
+    attr_accessor :deleted_at
 
     class EnumAttributeValidator
       attr_reader :datatype
@@ -77,7 +81,8 @@ module WebTranslateIt::SDK::Generated
         :'labels' => :'labels',
         :'attachments' => :'attachments',
         :'created_at' => :'created_at',
-        :'updated_at' => :'updated_at'
+        :'updated_at' => :'updated_at',
+        :'deleted_at' => :'deleted_at'
       }
     end
 
@@ -104,7 +109,8 @@ module WebTranslateIt::SDK::Generated
         :'labels' => :'Array<String>',
         :'attachments' => :'Array<Attachment>',
         :'created_at' => :'Time',
-        :'updated_at' => :'Time'
+        :'updated_at' => :'Time',
+        :'deleted_at' => :'Time'
       }
     end
 
@@ -114,6 +120,7 @@ module WebTranslateIt::SDK::Generated
         :'context',
         :'file_id',
         :'developer_comment',
+        :'deleted_at'
       ])
     end
 
@@ -211,6 +218,12 @@ module WebTranslateIt::SDK::Generated
         self.updated_at = attributes[:'updated_at']
       else
         self.updated_at = nil
+      end
+
+      if attributes.key?(:'deleted_at')
+        self.deleted_at = attributes[:'deleted_at']
+      else
+        self.deleted_at = nil
       end
     end
 
@@ -364,7 +377,8 @@ module WebTranslateIt::SDK::Generated
           labels == o.labels &&
           attachments == o.attachments &&
           created_at == o.created_at &&
-          updated_at == o.updated_at
+          updated_at == o.updated_at &&
+          deleted_at == o.deleted_at
     end
 
     # @see the `==` method
@@ -376,7 +390,7 @@ module WebTranslateIt::SDK::Generated
     # Calculates hash code according to all attributes.
     # @return [Integer] Hash code
     def hash
-      [id, key, context, plural, status, file_id, developer_comment, labels, attachments, created_at, updated_at].hash
+      [id, key, context, plural, status, file_id, developer_comment, labels, attachments, created_at, updated_at, deleted_at].hash
     end
 
     # Builds the object from hash

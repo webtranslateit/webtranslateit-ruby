@@ -37,6 +37,12 @@ module TestHelper
       created_by: { type: 'system', id: nil, name: nil }, created_at: '2026-12-01T10:00:00Z' }.merge(extra)
   end
 
+  def archive_body(id: 5, status: 'succeeded', **extra)
+    { id: id, project_id: 1, status: status, locale_codes: %w[en fr], files_total: 2, files_done: 0, size: nil,
+      checksum: nil, skipped_files: [], error: nil, created_at: '2026-12-01T10:00:00Z', started_at: nil,
+      finished_at: nil, expires_at: nil }.merge(extra)
+  end
+
   def segment_body(id)
     { id: id, key: "key#{id}", plural: false, status: 'active', labels: [], attachments: [],
       created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z' }

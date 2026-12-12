@@ -12,7 +12,7 @@ from it and never edited by hand.
 ## Install
 
 ```ruby
-gem 'webtranslateit-sdk', '0.2.0'
+gem 'webtranslateit-sdk', '0.3.0'
 ```
 
 Ruby 3.3 or newer. Runtime dependencies: `faraday` (pure Ruby, no libcurl) plus `faraday-multipart`
@@ -39,7 +39,7 @@ summary.skipped.each { |e| warn "skipped #{e.path}: #{e.reason}" }
 ```
 
 Every generated tag class is a method of the client, already configured: `client.projects`,
-`client.locales`, `client.files`, `client.imports`, `client.segments`, `client.translations`,
+`client.locales`, `client.files`, `client.archives`, `client.imports`, `client.segments`, `client.translations`,
 `client.glossary`, `client.members`, `client.teams`, `client.invitations`, `client.discussions`,
 `client.webhooks`, `client.attachments`, `client.tokens`, `client.meta`. Operations take path
 parameters positionally and the rest in a trailing hash, as the generator makes them:
@@ -87,14 +87,21 @@ Path parameters and filters are keywords. Without a block you get an `Enumerator
   (409 `import_in_progress`) is waited for, then the upload is tried once more.
   With `wait: false` a 202 returns `:queued`; `result.import.id` is the import to poll.
 - `import_status(project_id, import_id)` is one `getImport`. `wait_for_imports(project_id,
-  import_ids, interval: 1.0, timeout: 300) { |import| ... }` polls several imports round-robin,
-  at most 2 requests per second, yields each import when it succeeded or failed (a failure is not
-  raised) and returns them in finishing order. `WaitTimeoutError` names the pending ones.
+  import_ids, interval: 1.0, timeout: 300) { |import| ... }` waits for several imports at
+  once. It reads the list of imports, 500 per request, every `interval` seconds (0.5 at least), yields each import
+  when it succeeded or failed (a failure is not raised) and returns them in finishing order. An import
+  that is gone raises its `NotFoundError` once the others have ended.
 - `download(project_id, file_id, locale_code, etag: nil)` downloads one file in one language and
   returns a `DownloadResult`: `status` (`:downloaded`, or `:not_modified` when `etag:` still
   matches; a bare MD5 is quoted for you), `body` (bytes, nil when not modified), `etag` and
   `checksum`. A 409 `file_not_ready` is waited for (5 retries, never above `max_retry_wait`), then
   raised as `ConflictError`.
+- `archive(project_id, locales: nil, timeout: 1800, interval: 1.0) { |archive| ... }` gets one zip
+  with every file of some languages (all by default), built by the server in the background. Use it
+  instead of `sync` when thousands of files are missing, on a CI machine for instance: it takes a few
+  requests, not one per file. Returns an `ArchiveResult` with `archive` and `body` (the zip's bytes, held
+  in memory). Files the server left out are in `archive.skipped_files`: get those with `download`.
+  Raises `ArchiveFailedError` when the server could not build it.
 - `create_file(project_id, path, body, wait: true, timeout: 300, interval: 1.0)` adds a source
   file from raw bytes (`Pathname`, IO or String, as `push`) and waits for its import (raises
   `ImportFailedError` on failure). Returns a `CreateFileResult` with `file` and `import`; an

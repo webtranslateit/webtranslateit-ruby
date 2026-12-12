@@ -6,7 +6,7 @@ class ClientTest < Minitest::Test
   include TestHelper
 
   def test_versions_are_recorded
-    assert_equal '0.2.0', WebTranslateIt::SDK::VERSION
+    assert_equal '0.3.0', WebTranslateIt::SDK::VERSION
     assert_equal '2.0.0-beta.1', WebTranslateIt::SDK::CONTRACT_VERSION
   end
 

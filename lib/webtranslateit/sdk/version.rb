@@ -2,7 +2,7 @@
 
 module WebTranslateIt
   module SDK
-    VERSION = '0.2.0'
+    VERSION = '0.3.0'
     # Version of the OpenAPI contract (openapi.yaml) the generated code was built from.
     CONTRACT_VERSION = '2.0.0-beta.1'
   end

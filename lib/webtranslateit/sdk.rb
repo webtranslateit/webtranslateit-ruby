@@ -7,6 +7,7 @@ require 'webtranslateit/sdk/generated'
 require 'webtranslateit/sdk/errors'
 require 'webtranslateit/sdk/transport'
 require 'webtranslateit/sdk/sync'
+require 'webtranslateit/sdk/import_waits'
 require 'webtranslateit/sdk/operations'
 require 'webtranslateit/sdk/client'
 

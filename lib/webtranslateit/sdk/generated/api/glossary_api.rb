@@ -258,7 +258,7 @@ module WebTranslateIt::SDK::Generated
     end
 
     # Describe a project's glossary
-    # The glossary the project uses, which other projects of the organization may use too. A project that has no glossary answers 200 with a null `id`, not 404.  `updated_at` moves whenever a term or one of its translations is added, changed or deleted. A client that mirrors the glossary reads this first: when `updated_at` has not moved, nothing changed; when it has, `listTerms` with `updated_since` returns what changed, and a `term_count` that no longer matches the mirror means terms were deleted. 
+    # The glossary the project uses, which other projects of the organization may use too. A project that has no glossary answers 200 with a null `id`, not 404.  `updated_at` moves whenever a term or one of its translations is added, changed or deleted. A client that mirrors the glossary reads this first: when `updated_at` has not moved, nothing changed; when it has, `listTerms` with `updated_since` returns what changed. Apply those changes first, then compare `term_count` with your mirror: a count that still differs means terms were deleted. 
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param [Hash] opts the optional parameters
     # @return [Glossary]
@@ -268,7 +268,7 @@ module WebTranslateIt::SDK::Generated
     end
 
     # Describe a project&#39;s glossary
-    # The glossary the project uses, which other projects of the organization may use too. A project that has no glossary answers 200 with a null &#x60;id&#x60;, not 404.  &#x60;updated_at&#x60; moves whenever a term or one of its translations is added, changed or deleted. A client that mirrors the glossary reads this first: when &#x60;updated_at&#x60; has not moved, nothing changed; when it has, &#x60;listTerms&#x60; with &#x60;updated_since&#x60; returns what changed, and a &#x60;term_count&#x60; that no longer matches the mirror means terms were deleted. 
+    # The glossary the project uses, which other projects of the organization may use too. A project that has no glossary answers 200 with a null &#x60;id&#x60;, not 404.  &#x60;updated_at&#x60; moves whenever a term or one of its translations is added, changed or deleted. A client that mirrors the glossary reads this first: when &#x60;updated_at&#x60; has not moved, nothing changed; when it has, &#x60;listTerms&#x60; with &#x60;updated_since&#x60; returns what changed. Apply those changes first, then compare &#x60;term_count&#x60; with your mirror: a count that still differs means terms were deleted. 
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param [Hash] opts the optional parameters
     # @return [Array<(Glossary, Integer, Hash)>] Glossary data, response status code and response headers
@@ -394,7 +394,7 @@ module WebTranslateIt::SDK::Generated
     # @option opts [Integer] :limit Items per page. (default to 100)
     # @option opts [String] :cursor The &#x60;next_cursor&#x60; of the previous page. Opaque; valid only with the same filters and order.
     # @option opts [String] :order Sort key, ascending. &#x60;updated_at&#x60; pages in order of last change, oldest first. (default to 'id')
-    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. Deletions are not listed, except for segments and discussions with &#x60;include_deleted&#x60;.
     # @option opts [String] :locale A locale code of the project. Each term then carries its translation in this language only.
     # @option opts [String] :text Only terms with exactly this text in the source language, whatever the case.
     # @return [TermList]
@@ -410,7 +410,7 @@ module WebTranslateIt::SDK::Generated
     # @option opts [Integer] :limit Items per page. (default to 100)
     # @option opts [String] :cursor The &#x60;next_cursor&#x60; of the previous page. Opaque; valid only with the same filters and order.
     # @option opts [String] :order Sort key, ascending. &#x60;updated_at&#x60; pages in order of last change, oldest first. (default to 'id')
-    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. Deletions are not listed, except for segments and discussions with &#x60;include_deleted&#x60;.
     # @option opts [String] :locale A locale code of the project. Each term then carries its translation in this language only.
     # @option opts [String] :text Only terms with exactly this text in the source language, whatever the case.
     # @return [Array<(TermList, Integer, Hash)>] TermList data, response status code and response headers

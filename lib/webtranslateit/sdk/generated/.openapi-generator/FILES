@@ -9,6 +9,7 @@ README.md
 Rakefile
 git_push.sh
 lib/webtranslateit/sdk/generated.rb
+lib/webtranslateit/sdk/generated/api/archives_api.rb
 lib/webtranslateit/sdk/generated/api/attachments_api.rb
 lib/webtranslateit/sdk/generated/api/discussions_api.rb
 lib/webtranslateit/sdk/generated/api/files_api.rb
@@ -29,6 +30,9 @@ lib/webtranslateit/sdk/generated/api_error.rb
 lib/webtranslateit/sdk/generated/api_model_base.rb
 lib/webtranslateit/sdk/generated/configuration.rb
 lib/webtranslateit/sdk/generated/models/actor.rb
+lib/webtranslateit/sdk/generated/models/archive_error_code.rb
+lib/webtranslateit/sdk/generated/models/archive_skip_reason.rb
+lib/webtranslateit/sdk/generated/models/archive_skipped_file.rb
 lib/webtranslateit/sdk/generated/models/attachment.rb
 lib/webtranslateit/sdk/generated/models/attachment_list.rb
 lib/webtranslateit/sdk/generated/models/discussion.rb
@@ -45,6 +49,10 @@ lib/webtranslateit/sdk/generated/models/error_code.rb
 lib/webtranslateit/sdk/generated/models/error_detail.rb
 lib/webtranslateit/sdk/generated/models/error_response.rb
 lib/webtranslateit/sdk/generated/models/error_type.rb
+lib/webtranslateit/sdk/generated/models/file_archive.rb
+lib/webtranslateit/sdk/generated/models/file_archive_create.rb
+lib/webtranslateit/sdk/generated/models/file_archive_error.rb
+lib/webtranslateit/sdk/generated/models/file_archive_status.rb
 lib/webtranslateit/sdk/generated/models/file_import.rb
 lib/webtranslateit/sdk/generated/models/file_import_state.rb
 lib/webtranslateit/sdk/generated/models/file_list.rb

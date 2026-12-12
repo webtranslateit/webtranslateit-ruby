@@ -15,6 +15,7 @@ module WebTranslateIt
     # already configured with the token, retries and typed errors; on top of that sit
     # #paginate, #wait_for_import, #push and #sync.
     class Client
+      include ImportWaits
       include Operations
 
       DEFAULT_BASE_URL = 'https://webtranslateit.com/api/v2'

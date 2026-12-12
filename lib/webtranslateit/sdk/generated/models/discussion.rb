@@ -40,8 +40,11 @@ module WebTranslateIt::SDK::Generated
 
     attr_accessor :created_at
 
-    # Moves when a comment is added or deleted and when the discussion is locked or unlocked.
+    # Moves when a comment is added or deleted, when the discussion is locked or unlocked, and when it is resolved.
     attr_accessor :updated_at
+
+    # Null for a discussion that is not resolved. Set only in a list with `include_deleted=true`, where it marks a resolved discussion, with no `comments` and the `comment_count` it had.
+    attr_accessor :deleted_at
 
     class EnumAttributeValidator
       attr_reader :datatype
@@ -78,7 +81,8 @@ module WebTranslateIt::SDK::Generated
         :'comments' => :'comments',
         :'created_by' => :'created_by',
         :'created_at' => :'created_at',
-        :'updated_at' => :'updated_at'
+        :'updated_at' => :'updated_at',
+        :'deleted_at' => :'deleted_at'
       }
     end
 
@@ -105,7 +109,8 @@ module WebTranslateIt::SDK::Generated
         :'comments' => :'Array<DiscussionComment>',
         :'created_by' => :'Actor',
         :'created_at' => :'Time',
-        :'updated_at' => :'Time'
+        :'updated_at' => :'Time',
+        :'deleted_at' => :'Time'
       }
     end
 
@@ -115,6 +120,7 @@ module WebTranslateIt::SDK::Generated
         :'segment_id',
         :'locale_code',
         :'topic',
+        :'deleted_at'
       ])
     end
 
@@ -210,6 +216,12 @@ module WebTranslateIt::SDK::Generated
         self.updated_at = attributes[:'updated_at']
       else
         self.updated_at = nil
+      end
+
+      if attributes.key?(:'deleted_at')
+        self.deleted_at = attributes[:'deleted_at']
+      else
+        self.deleted_at = nil
       end
     end
 
@@ -363,7 +375,8 @@ module WebTranslateIt::SDK::Generated
           comments == o.comments &&
           created_by == o.created_by &&
           created_at == o.created_at &&
-          updated_at == o.updated_at
+          updated_at == o.updated_at &&
+          deleted_at == o.deleted_at
     end
 
     # @see the `==` method
@@ -375,7 +388,7 @@ module WebTranslateIt::SDK::Generated
     # Calculates hash code according to all attributes.
     # @return [Integer] Hash code
     def hash
-      [id, about, segment_id, locale_code, topic, status, comment_count, comments, created_by, created_at, updated_at].hash
+      [id, about, segment_id, locale_code, topic, status, comment_count, comments, created_by, created_at, updated_at, deleted_at].hash
     end
 
     # Builds the object from hash

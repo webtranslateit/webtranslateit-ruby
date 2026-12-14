@@ -49,6 +49,8 @@ tags:
     description: Translation files, their per-language versions, and the sync manifest.
   - name: Imports
     description: The asynchronous processing of an uploaded file.
+  - name: Archives
+    description: One zip of many language files, built in the background, for a client that needs more files than it can download one by one.
   - name: Segments
     description: Translatable units (called "strings" in API v1).
   - name: Translations
@@ -1408,6 +1410,168 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /projects/{project_id}/archives:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: createArchive
+      tags: [Archives]
+      summary: Ask for a zip of language files
+      description: |
+        Asks for one zip with the files of some languages (all of them by default, the source language included), built in
+        the background. Use this rather than one `downloadFileContent` per file when many files are missing or out of date, for
+        example on a CI machine with an empty checkout: a project with thousands of files would take longer than the rate limit
+        allows. Download and use `listFileManifest` rather when only a few files changed.
+
+        The answer is 202 with the archive and its `Location`. Poll `getArchive` until `status` is `succeeded` or `failed`, no
+        more than once a second, then call `downloadArchive`. An archive is made of what each file would serve at that moment:
+        a file whose translations changed is exported first.
+
+        A file that is being imported, or is held by another export, is tried again after the others for a couple of minutes,
+        unless its import has been waiting for more than 10 minutes: that one is left out at once. A file that is still not
+        ready then, one whose source file is missing, and every file but the first of those that share a path are left out of the zip and listed in `skipped_files`, with the reason. Download those one by one with
+        `downloadFileContent`. An archive that skipped nothing says `skipped_files: []`.
+
+        A request that changes nothing: it needs a token that reads, a token that writes may of course call it too. While an
+        archive of the same languages is waiting in the queue, the answer is that one. When one of those languages was
+        built before, skipped nothing, still has at least 30 minutes to live and no file changed since the build began, the
+        answer is 200 with that archive, already `succeeded`. An archive that is being built is never answered again, as it may
+        have passed a file that changed since. A project may have 3 archives waiting or being built, and an
+        organization 6 in all its projects: more answer 429 `rate_limited` with `Retry-After`. A project keeps its 3 newest
+        finished archives: asking for more may delete older ones (never one finished in the last 5 minutes), whose download then
+        answers 404. An archive that would hold more than 2 GB of files, before compression, ends `failed` with the error code
+        `too_large`: ask for fewer languages, or download the files one by one.
+
+        An unknown language answers 422 `invalid_locale` with `field: locales`, and an empty list 422 `invalid_parameter`. Languages
+        that appear twice are taken once. An archive expires 6 hours after it was finished: the zip is deleted, and the archive
+        answers 404. The zip is not guaranteed to be compressed, or by how much.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileArchiveCreate"
+      responses:
+        "200":
+          description: An archive of these languages that is finished and still current. Download it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileArchive"
+        "202":
+          description: The archive is waiting in the queue, or is being built.
+          headers:
+            Location:
+              description: URL of the archive.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileArchive"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/archives/{archive_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ArchiveId"
+    get:
+      operationId: getArchive
+      tags: [Archives]
+      summary: Get an archive
+      description: |
+        Poll this until `status` is `succeeded` or `failed`. Poll no faster than once a second. `files_done` of `files_total`
+        says how far the build is. An archive that the server lost is marked `failed` with the error code `timed_out`.
+        An archive that expired, 6 hours after it was finished, answers 404.
+      responses:
+        "200":
+          description: The archive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileArchive"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /projects/{project_id}/archives/{archive_id}/content:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/ArchiveId"
+    get:
+      operationId: downloadArchive
+      tags: [Archives]
+      summary: Download an archive
+      description: |
+        The zip, with one entry per file: its name is the `path` that `listFileManifest` gives, and it is UTF-8. The `ETag` is the
+        `checksum` of the archive: send it back as `If-None-Match` to get a 304.
+
+        While the archive is `queued` or `processing` the answer is 409 `file_not_ready` with a `Retry-After` header. An archive
+        that `failed` answers 409 `conflict`, with none: ask for a new one. An archive that expired, whose zip was deleted, or one of
+        whose languages was deleted from the project since, answers 404.
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The zip.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Content-Disposition:
+              description: Carries the name of the zip.
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: Not modified. The copy matching `If-None-Match` is current.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /projects/{project_id}/segments:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -1415,12 +1579,16 @@ paths:
       operationId: listSegments
       tags: [Segments]
       summary: List segments
-      description: Ordered by id, or by last change when `order=updated_at` (use that with `updated_since` to sync incrementally).
+      description: |
+        Ordered by id, or by last change when `order=updated_at` (use that with `updated_since` to sync incrementally).
+
+        Deleted segments are not listed, unless `include_deleted=true` with `updated_since`: each deleted segment is then listed once, as it was, with `deleted_at` set (a segment that was deleted and restored is listed as a live one, `deleted_at` null). That is how an incremental sync learns what was deleted. When the trash was emptied after `updated_since`, the answer is 410 `sync_expired`: list everything again, then resume from the time you started.
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Order"
         - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/IncludeDeleted"
         - name: file_id
           in: query
           description: Only segments of this source file.
@@ -1454,6 +1622,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
         "429":
@@ -1889,7 +2059,10 @@ paths:
       operationId: listTranslations
       tags: [Translations]
       summary: List translations in one language
-      description: Every segment of the project in one language, including those with no translation yet. With `order=updated_at` or `updated_since`, only those that have one. Use both to fetch what changed since the last sync.
+      description: |
+        Every segment of the project in one language, including those with no translation yet. With `order=updated_at` or `updated_since`, only those that have one. Use both to fetch what changed since the last sync.
+
+        Deletions are not listed here. A deleted segment takes its translations with it: to learn which segments were deleted, use `listSegments` with `include_deleted=true`. A language that is no longer in `listLocales` takes its translations and its discussions with it.
       parameters:
         - name: locale
           in: query
@@ -1996,7 +2169,8 @@ paths:
         `updated_at` moves whenever a term or one of its translations is added, changed or
         deleted. A client that mirrors the glossary reads this first: when `updated_at` has not
         moved, nothing changed; when it has, `listTerms` with `updated_since` returns what
-        changed, and a `term_count` that no longer matches the mirror means terms were deleted.
+        changed. Apply those changes first, then compare `term_count` with your mirror: a count
+        that still differs means terms were deleted.
       responses:
         "200":
           description: The glossary.
@@ -2700,7 +2874,11 @@ paths:
         segment. Ordered by id, or by last change when `order=updated_at` (use that with
         `updated_since` to follow them: a discussion counts as changed when a comment is added
         or deleted and when it is locked or unlocked). Resolved discussions are not listed,
-        and `updated_since` does not say which ones were resolved.
+        unless `include_deleted=true` with `updated_since`: each resolved discussion changed
+        since then is listed once, with `deleted_at` set, no comments (`comments` is empty) and
+        its `comment_count` as it was. A discussion deleted with its last comment on the web
+        leaves no marker: that answers 410 `sync_expired` to a client that synced before. So
+        does emptying the trash. List everything again, then resume from the time you started.
 
         Each discussion carries its first 100 comments. When `comment_count` is larger, read
         them all with `listDiscussionComments`.
@@ -2722,6 +2900,7 @@ paths:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Order"
         - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/IncludeDeleted"
         - name: status
           in: query
           description: Only discussions in this state. Default is both.
@@ -2760,6 +2939,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
         "429":
@@ -3179,10 +3360,22 @@ components:
     UpdatedSince:
       name: updated_since
       in: query
-      description: Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+      description: Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. Deletions are not listed, except for segments and discussions with `include_deleted`.
       schema:
         type: string
         format: date-time
+    IncludeDeleted:
+      name: include_deleted
+      in: query
+      description: |
+        With `true`, deleted items changed since `updated_since` are listed too, each with `deleted_at` set (the segment as it was; a resolved discussion with no comments). Needs `updated_since`: without it the answer is 422 `missing_parameter`. Default is `false`.
+
+        Nothing is cleared automatically sooner than 90 days after it was deleted. A manager who empties the trash of the project clears the deleted items at once, and a client that synced before then gets 410 `sync_expired`: list everything again, then resume from the time that full listing started, without going back further (going back five minutes again would meet the same 410).
+
+        An item can appear twice in one page of a sync, once live and once deleted, when it is deleted while the list is read. Apply the items in the order they come: the last one is right.
+      schema:
+        type: boolean
+        default: false
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -3205,6 +3398,14 @@ components:
       description: Optional. An `ETag` previously returned for this resource. When it no longer matches, nothing is written and the answer is 412 `precondition_failed`.
       schema:
         type: string
+    ArchiveId:
+      name: archive_id
+      in: path
+      required: true
+      description: Id of the archive.
+      schema:
+        type: integer
+        format: int64
     IfNoneMatch:
       name: If-None-Match
       in: header
@@ -3273,6 +3474,12 @@ components:
       headers:
         Retry-After:
           $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Gone:
+      description: Deleted items from before `updated_since` are no longer kept (`sync_expired`). List everything again without `include_deleted`, then resume from the time that full listing started, without going back further.
       content:
         application/json:
           schema:
@@ -3405,6 +3612,7 @@ components:
         - import_in_progress
         - file_not_ready
         - file_unreadable
+        - sync_expired
         - precondition_failed
         - idempotency_key_reused
         - idempotency_in_progress
@@ -4173,13 +4381,127 @@ components:
         next_cursor:
           type: [string, "null"]
 
+    FileArchiveStatus:
+      type: string
+      description: "`succeeded` and `failed` are final."
+      enum: [queued, processing, succeeded, failed]
+    ArchiveSkipReason:
+      type: string
+      description: |
+        Why a file is not in the zip. `being_processed`: it was being imported, or held by another export, for as long as the
+        build waited, or its import had been waiting for more than 10 minutes. `unreadable`: it cannot be exported, for example because its source file is missing from storage.
+        `duplicate_path`: another file has the same path, and has the entry. `invalid_path`: the path cannot be an entry of a zip (it has `..` as a folder, a backslash or a null character, or ends with a slash).
+        `error`: something went wrong with this file. New values may appear.
+      enum: [being_processed, unreadable, duplicate_path, invalid_path, error]
+    ArchiveSkippedFile:
+      type: object
+      required: [file_id, locale_code, path, reason]
+      properties:
+        file_id:
+          type: integer
+          format: int64
+          description: Id of the source file.
+        locale_code:
+          type: string
+        path:
+          type: string
+          description: Path of the file in that language.
+        reason:
+          $ref: "#/components/schemas/ArchiveSkipReason"
+    ArchiveErrorCode:
+      type: string
+      enum: [not_found, timed_out, too_large, internal_error]
+    FileArchiveCreate:
+      type: object
+      properties:
+        locales:
+          type: [array, "null"]
+          description: Codes of the languages to put in the zip. Every language of the project, the source language included, when left out or null. At least one when given.
+          items:
+            type: string
+          examples:
+            - [fr, de]
+    FileArchive:
+      type: object
+      required:
+        - id
+        - project_id
+        - status
+        - locale_codes
+        - files_total
+        - files_done
+        - size
+        - checksum
+        - skipped_files
+        - error
+        - created_at
+        - started_at
+        - finished_at
+        - expires_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        project_id:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/FileArchiveStatus"
+        locale_codes:
+          type: array
+          description: The languages of the archive, sorted.
+          items:
+            type: string
+        files_total:
+          type: integer
+          format: int32
+          description: How many files the build has to go through. 0 until it starts.
+        files_done:
+          type: integer
+          format: int32
+          description: How many of them it went through, those it left out included. Updated every few seconds.
+        size:
+          type: [integer, "null"]
+          format: int64
+          description: Size of the zip in bytes, once `succeeded`.
+        checksum:
+          type: [string, "null"]
+          description: MD5 of the zip in hexadecimal, once `succeeded`. Also the `ETag` of the download.
+        skipped_files:
+          type: array
+          description: The files left out of the zip, once the build has finished. Download each with `downloadFileContent`.
+          items:
+            $ref: "#/components/schemas/ArchiveSkippedFile"
+        error:
+          type: [object, "null"]
+          description: Why the archive failed. Null unless `status` is `failed`.
+          required: [code, message]
+          properties:
+            code:
+              $ref: "#/components/schemas/ArchiveErrorCode"
+            message:
+              type: string
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the zip is deleted, 6 hours after the build finished. Null until then.
+
     SegmentStatus:
       type: string
       description: "`hidden` segments are not shown to translators. `obsolete` segments are no longer in their source file."
       enum: [current, hidden, obsolete]
     Segment:
       type: object
-      required: [id, key, context, plural, status, file_id, developer_comment, labels, attachments, created_at, updated_at]
+      required: [id, key, context, plural, status, file_id, developer_comment, labels, attachments, created_at, updated_at, deleted_at]
       properties:
         id:
           type: integer
@@ -4217,6 +4539,11 @@ components:
         updated_at:
           type: string
           format: date-time
+          description: Moves when the segment is deleted, and when it is restored.
+        deleted_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null for a live segment. Set only in a list with `include_deleted=true`, where it marks a deleted segment, shown as it was. Not part of the `ETag`.
     SegmentList:
       type: object
       required: [data, has_more, next_cursor]
@@ -4999,13 +5326,15 @@ components:
 
         - `translation.updated`: `translations`, at most 100, and `segments`, the segments
           they belong to, each once. A translation saved for the first time is an update too.
-        - `segment.created`, `segment.updated`, `segment.deleted`: `segments`, at most 100.
+        - `segment.created`, `segment.updated`, `segment.deleted`: `segments`, at most 100. In `segment.deleted`
+          each has `deleted_at` set, as in `listSegments` with `include_deleted`.
         - `import.succeeded`, `import.failed`: `file_import`.
         - `discussion.created`, `discussion.updated`: `discussion`, with the first comments `getDiscussion`
           would show (at most 100) that fit the size of an event, about 512 KB; `comment_count` says how many
           there are. `discussion.created` is also sent when a resolved discussion is recovered.
         - `discussion.deleted`: `discussion` with no comments (`comments` is empty, `comment_count` as it
-          was), whether it was resolved or destroyed on the web.
+          was), whether it was resolved or destroyed on the web. `deleted_at` is set for a resolved one, null for
+          one destroyed on the web.
         - `discussion.comment_created`: `comment` and `discussion`, which has no comments.
         - `discussion.comment_deleted`: `comment` without its `text`, as what was deleted is not sent on, and
           `discussion`, which has no comments, unless it was deleted too.
@@ -5093,7 +5422,7 @@ components:
     Discussion:
       type: object
       description: A thread of comments about a project, a segment or one translation of a segment.
-      required: [id, about, segment_id, locale_code, topic, status, comment_count, comments, created_by, created_at, updated_at]
+      required: [id, about, segment_id, locale_code, topic, status, comment_count, comments, created_by, created_at, updated_at, deleted_at]
       properties:
         id:
           type: integer
@@ -5128,7 +5457,11 @@ components:
         updated_at:
           type: string
           format: date-time
-          description: Moves when a comment is added or deleted and when the discussion is locked or unlocked.
+          description: Moves when a comment is added or deleted, when the discussion is locked or unlocked, and when it is resolved.
+        deleted_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null for a discussion that is not resolved. Set only in a list with `include_deleted=true`, where it marks a resolved discussion, with no `comments` and the `comment_count` it had.
     DiscussionList:
       type: object
       required: [data, has_more, next_cursor]

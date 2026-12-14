@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'digest'
 require 'uri'
 
 module WebTranslateIt
@@ -13,12 +14,14 @@ module WebTranslateIt
     # Result of Client#create_file: the generated SourceFile and its FileImport.
     CreateFileResult = Struct.new(:file, :import, keyword_init: true)
 
+    # Result of Client#archive: the generated FileArchive (with `skipped_files`) and the zip's bytes.
+    ArchiveResult = Struct.new(:archive, :body, keyword_init: true)
+
     # Client operations that wrap several requests: single-file download, create-and-wait, and
-    # polling many imports at once. Included by Client.
+    # building an archive. Included by Client.
     module Operations
       MAX_NOT_READY_RETRIES = 5
-      MIN_POLL_GAP = 0.5 # seconds between two import polls: 2 requests per second at most
-      FINAL_IMPORT_STATUSES = [Generated::ImportStatus::SUCCEEDED, Generated::ImportStatus::FAILED].freeze
+      MIN_ARCHIVE_GAP = 1.0 # seconds between two polls of an archive
 
       # Downloads one file in one language. With `etag:` (as the API returned it, or a bare MD5)
       # the server answers 304 when nothing changed. A 409 file_not_ready is retried after its
@@ -48,38 +51,41 @@ module WebTranslateIt
       # One import, as getImport answers it.
       def import_status(project_id, import_id) = imports.get_import(project_id, import_id)
 
-      # Polls several imports round-robin, at most 2 requests per second, and yields each one as
-      # soon as it is final (succeeded or failed; a failure is not raised). Each import is polled
-      # about every `interval` seconds when there are few of them. Returns the final imports in the
-      # order they finished. Raises WaitTimeoutError after `timeout` seconds, naming the pending ones.
-      def wait_for_imports(project_id, import_ids, interval: 1.0, timeout: 300)
-        pending = import_ids.to_a.uniq
-        deadline = @clock.call + timeout
-        finished = []
-        last_poll = nil
-        until pending.empty?
-          pending.dup.each do |id|
-            last_poll = pace(last_poll, [MIN_POLL_GAP, interval.to_f / pending.size].max, deadline, pending)
-            import = import_status(project_id, id)
-            next unless FINAL_IMPORT_STATUSES.include?(import.status)
-
-            pending.delete(id)
-            finished << import
-            yield import if block_given?
-          end
+      # One zip with every file of some languages (`locales`, all of them by default), built by the
+      # server in the background: asks for it, polls every `interval` seconds (1 at least) and downloads it. The
+      # entries are named after the `path` of the manifest. Files left out are in
+      # `result.archive.skipped_files`: get those with #download. A block receives the archive after
+      # each poll (`files_done` of `files_total`). Raises ArchiveFailedError when the server could
+      # not build it and WaitTimeoutError after `timeout` seconds.
+      def archive(project_id, locales: nil, timeout: 1800, interval: 1.0, &progress)
+        request = locales ? { file_archive_create: Generated::FileArchiveCreate.new(locales: locales) } : {}
+        archive = wait_for_archive(project_id, archives.create_archive(project_id, request), timeout, interval, &progress)
+        body = @transport.request(:get, "/projects/#{project_id}/archives/#{archive.id}/content",
+                                  headers: { 'Accept' => 'application/octet-stream' }).body
+        unless Digest::MD5.hexdigest(body) == archive.checksum
+          raise ResponseParseError.new("archive #{archive.id} does not match its checksum", status: 200)
         end
-        finished
+
+        ArchiveResult.new(archive: archive, body: body)
       end
 
       private
 
-      # Sleeps until `gap` seconds passed since `last_poll`; returns the time of the next poll.
-      def pace(last_poll, gap, deadline, pending)
-        wait = last_poll ? [(last_poll + gap) - @clock.call, 0].max : 0
-        raise WaitTimeoutError, "imports #{pending.join(', ')} not finished in time" if @clock.call + wait > deadline
+      def wait_for_archive(project_id, archive, timeout, interval)
+        deadline = @clock.call + timeout
+        interval = [interval.to_f, MIN_ARCHIVE_GAP].max
+        loop do
+          yield archive if block_given?
+          return archive if archive.status == Generated::FileArchiveStatus::SUCCEEDED
+          raise ArchiveFailedError, archive if archive.status == Generated::FileArchiveStatus::FAILED
+          if @clock.call + interval > deadline
+            raise WaitTimeoutError.new("archive #{archive.id} not finished after #{timeout}s",
+                                       archive: archive)
+          end
 
-        @sleeper.call(wait) if wait.positive?
-        @clock.call
+          @sleeper.call(interval)
+          archive = archives.get_archive(project_id, archive.id)
+        end
       end
 
       def fetch_content(url, headers)

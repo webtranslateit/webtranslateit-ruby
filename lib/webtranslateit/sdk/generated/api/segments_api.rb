@@ -326,13 +326,14 @@ module WebTranslateIt::SDK::Generated
     end
 
     # List segments
-    # Ordered by id, or by last change when `order=updated_at` (use that with `updated_since` to sync incrementally).
+    # Ordered by id, or by last change when `order=updated_at` (use that with `updated_since` to sync incrementally).  Deleted segments are not listed, unless `include_deleted=true` with `updated_since`: each deleted segment is then listed once, as it was, with `deleted_at` set (a segment that was deleted and restored is listed as a live one, `deleted_at` null). That is how an incremental sync learns what was deleted. When the trash was emptied after `updated_since`, the answer is 410 `sync_expired`: list everything again, then resume from the time you started. 
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param [Hash] opts the optional parameters
     # @option opts [Integer] :limit Items per page. (default to 100)
     # @option opts [String] :cursor The &#x60;next_cursor&#x60; of the previous page. Opaque; valid only with the same filters and order.
     # @option opts [String] :order Sort key, ascending. &#x60;updated_at&#x60; pages in order of last change, oldest first. (default to 'id')
-    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. Deletions are not listed, except for segments and discussions with &#x60;include_deleted&#x60;.
+    # @option opts [Boolean] :include_deleted With &#x60;true&#x60;, deleted items changed since &#x60;updated_since&#x60; are listed too, each with &#x60;deleted_at&#x60; set (the segment as it was; a resolved discussion with no comments). Needs &#x60;updated_since&#x60;: without it the answer is 422 &#x60;missing_parameter&#x60;. Default is &#x60;false&#x60;.  Nothing is cleared automatically sooner than 90 days after it was deleted. A manager who empties the trash of the project clears the deleted items at once, and a client that synced before then gets 410 &#x60;sync_expired&#x60;: list everything again, then resume from the time that full listing started, without going back further (going back five minutes again would meet the same 410).  An item can appear twice in one page of a sync, once live and once deleted, when it is deleted while the list is read. Apply the items in the order they come: the last one is right.  (default to false)
     # @option opts [Integer] :file_id Only segments of this source file.
     # @option opts [String] :key Only segments with exactly this key.
     # @option opts [SegmentStatus] :status Only segments in this state. Default is every state except deleted.
@@ -343,13 +344,14 @@ module WebTranslateIt::SDK::Generated
     end
 
     # List segments
-    # Ordered by id, or by last change when &#x60;order&#x3D;updated_at&#x60; (use that with &#x60;updated_since&#x60; to sync incrementally).
+    # Ordered by id, or by last change when &#x60;order&#x3D;updated_at&#x60; (use that with &#x60;updated_since&#x60; to sync incrementally).  Deleted segments are not listed, unless &#x60;include_deleted&#x3D;true&#x60; with &#x60;updated_since&#x60;: each deleted segment is then listed once, as it was, with &#x60;deleted_at&#x60; set (a segment that was deleted and restored is listed as a live one, &#x60;deleted_at&#x60; null). That is how an incremental sync learns what was deleted. When the trash was emptied after &#x60;updated_since&#x60;, the answer is 410 &#x60;sync_expired&#x60;: list everything again, then resume from the time you started. 
     # @param project_id [Integer] Id of the project. A project token&#39;s own project id is &#x60;owner_id&#x60; of &#x60;getToken&#x60;.
     # @param [Hash] opts the optional parameters
     # @option opts [Integer] :limit Items per page. (default to 100)
     # @option opts [String] :cursor The &#x60;next_cursor&#x60; of the previous page. Opaque; valid only with the same filters and order.
     # @option opts [String] :order Sort key, ascending. &#x60;updated_at&#x60; pages in order of last change, oldest first. (default to 'id')
-    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. It does not say what was deleted.
+    # @option opts [Time] :updated_since Only items changed at or after this time. A change can take a moment to appear, so go back five minutes before your last sync. Deletions are not listed, except for segments and discussions with &#x60;include_deleted&#x60;.
+    # @option opts [Boolean] :include_deleted With &#x60;true&#x60;, deleted items changed since &#x60;updated_since&#x60; are listed too, each with &#x60;deleted_at&#x60; set (the segment as it was; a resolved discussion with no comments). Needs &#x60;updated_since&#x60;: without it the answer is 422 &#x60;missing_parameter&#x60;. Default is &#x60;false&#x60;.  Nothing is cleared automatically sooner than 90 days after it was deleted. A manager who empties the trash of the project clears the deleted items at once, and a client that synced before then gets 410 &#x60;sync_expired&#x60;: list everything again, then resume from the time that full listing started, without going back further (going back five minutes again would meet the same 410).  An item can appear twice in one page of a sync, once live and once deleted, when it is deleted while the list is read. Apply the items in the order they come: the last one is right.  (default to false)
     # @option opts [Integer] :file_id Only segments of this source file.
     # @option opts [String] :key Only segments with exactly this key.
     # @option opts [SegmentStatus] :status Only segments in this state. Default is every state except deleted.
@@ -383,6 +385,7 @@ module WebTranslateIt::SDK::Generated
       query_params[:'cursor'] = opts[:'cursor'] if !opts[:'cursor'].nil?
       query_params[:'order'] = opts[:'order'] if !opts[:'order'].nil?
       query_params[:'updated_since'] = opts[:'updated_since'] if !opts[:'updated_since'].nil?
+      query_params[:'include_deleted'] = opts[:'include_deleted'] if !opts[:'include_deleted'].nil?
       query_params[:'file_id'] = opts[:'file_id'] if !opts[:'file_id'].nil?
       query_params[:'key'] = opts[:'key'] if !opts[:'key'].nil?
       query_params[:'status'] = opts[:'status'] if !opts[:'status'].nil?

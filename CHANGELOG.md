@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+Needs an API with the archive operations (December 2026).
+
+- `Client#archive(project_id, locales: nil, timeout:, interval:)`: one zip with every file of some
+  languages, built by the server in the background. Returns an `ArchiveResult` (`archive`, `body`);
+  raises `ArchiveFailedError` when the server could not build it. `client.archives` has the generated
+  operations (`create_archive`, `get_archive`, `download_archive`).
+- `Client#wait_for_imports` reads the list of imports, 500 per request, instead of asking for each
+  import in turn. Waiting for hundreds of imports usually takes one request per check. An import
+  that is gone no longer stops the wait for the others: its `NotFoundError` is raised at the end.
+- `WaitTimeoutError#archive`.
+
 ## 0.2.0
 
 First final release, for the `wti` 4.0 command line. Same API contract (`2.0.0-beta.1`).

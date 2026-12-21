@@ -1,0 +1,31 @@
+# rebase-deckhand[bot] on this repository's issues and PRs, unattended:
+# @claude from CLAUDE_TRIGGER_LOGIN, or the aiops night queue
+# (edouard/aiops#103). Everything else (who can start it, the runner, the
+# setup) is in the shared workflow: webtranslateit/deckhand, .github/workflows/agent.yml.
+# This repository is public, so the agent runs on a GitHub-hosted runner,
+# refuses PRs from forks, and reads only trusted comments.
+name: Claude
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  agent:
+    uses: webtranslateit/deckhand/.github/workflows/agent.yml@main
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+      packages: read
